@@ -456,11 +456,26 @@ const categories = [
   ...GENRE_LIST.map((g) => ({ label: GENRE_FA[g] || g, bit: GENRE_BIT[g] })),
 ];
 
-// ---------- featured series for the home carousel ----------
-const featuredSeries = rows
-  .filter((r) => r.type === "series" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov))
-  .sort((a, b) => (b.tm.r || 0) - (a.tm.r || 0) || (b.y || 0) - (a.y || 0))
-  .slice(0, 30)
+// ---------- featured movies for the home carousel ----------
+// Real movies popular this month (TMDB trending), in trending order. No series.
+const byTmdbId = new Map(rows.filter((r) => r.tm && r.tm.id).map((r) => [`${r.tm.m || (r.type === "series" ? "tv" : "movie")}:${r.tm.id}`, r]));
+const monthIds = (trending.movie && trending.movie.month) ? [...trending.movie.month] : [];
+const featuredPool = [];
+for (const id of monthIds) {
+  const r = byTmdbId.get(`movie:${id}`);
+  if (r && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+  if (featuredPool.length >= 6) break;
+}
+// fallback if not enough matched
+if (featuredPool.length < 6) {
+  for (const r of rows) {
+    if (r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+    if (featuredPool.length >= 6) break;
+  }
+}
+console.log('featured month pool:', featuredPool.length, featuredPool.map(r=>r.t).join(' | '));
+const featuredSeries = featuredPool
+  .slice(0, 6)
   .map((r) => ({
     i: r._idx,
     t: r.t,

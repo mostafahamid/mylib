@@ -1078,6 +1078,33 @@
       carousel.appendChild(card);
     });
     wrap.appendChild(carousel);
+
+    const nav = document.createElement("div");
+    nav.className = "feat-nav";
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "feat-nav-btn";
+    prevBtn.textContent = "‹";
+    prevBtn.addEventListener("click", () => {
+      featIndex = (featIndex - 1 + FEATURED.length) % FEATURED.length;
+      renderFeatured();
+      clearInterval(featTimer);
+      featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
+    });
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "feat-nav-btn";
+    nextBtn.textContent = "›";
+    nextBtn.addEventListener("click", () => {
+      featIndex = (featIndex + 1) % FEATURED.length;
+      renderFeatured();
+      clearInterval(featTimer);
+      featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
+    });
+    nav.appendChild(prevBtn);
+    nav.appendChild(nextBtn);
+    wrap.appendChild(nav);
+
     content.appendChild(wrap);
 
     featuredBox.appendChild(content);

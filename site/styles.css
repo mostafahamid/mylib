@@ -854,6 +854,8 @@ select {
 
 .feat-dots { display: flex; gap: 5px; justify-content: center; padding: 6px 0 2px; }
 .feat-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a4352; border: 0; cursor: pointer; padding: 0; }
+.feat-nav { display: flex; justify-content: center; gap: 8px; padding: 4px 0 2px; }
+.feat-nav-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: #1a1f27; color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
 .feat-dot.on { background: var(--accent); }
 
 @media (max-width: 760px) {
