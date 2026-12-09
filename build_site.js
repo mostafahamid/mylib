@@ -473,7 +473,7 @@ if (featuredPool.length < 6) {
     if (featuredPool.length >= 6) break;
   }
 }
-console.log('featured month pool:', featuredPool.length, featuredPool.map(r=>r.t).join(' | '));
+
 const featuredSeries = featuredPool
   .slice(0, 6)
   .map((r) => ({
