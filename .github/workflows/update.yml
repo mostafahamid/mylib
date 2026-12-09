@@ -1,0 +1,29 @@
+name: Auto update library
+
+on:
+  schedule:
+    - cron: "0 3 * * *"   # daily 03:00 UTC
+  workflow_dispatch:        # manual run
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install wrangler
+        run: npm install -g wrangler
+
+      - name: Refresh sources and deploy
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          TMDB_PROXY: ""
+          BUILD_APK: "0"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash update_sources.sh
+

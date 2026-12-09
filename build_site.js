@@ -1,0 +1,497 @@
+// Builds site/data-index.js + site/shards-N.js from f2mland_links.json + zardfilm_links.json
+// Run: bun build_site.js
+import fs from "node:fs";
+import path from "node:path";
+import { cacheKey } from "./tmdb_util.js";
+import { zipDirectory } from "./zip_site.js";
+
+// Flat files in site/ (no subfolders): aapt2 on Windows writes asset paths with
+// backslashes, which WebView cannot load from file:///android_asset/.
+const OUT = "site";
+const PER_SHARD = 150;
+const MAX_MAIN = 3; // download buttons per title
+
+const TYPES = ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
+
+// TMDB returns genre names in English (fa-IR gives null), so translate them here.
+const GENRE_FA = {
+  Action: "اکشن",
+  "Action & Adventure": "اکشن و ماجراجویی",
+  Adventure: "ماجراجویی",
+  Animation: "انیمیشن",
+  Comedy: "کمدی",
+  Crime: "جنایی",
+  Documentary: "مستند",
+  Drama: "درام",
+  Family: "خانوادگی",
+  Fantasy: "فانتزی",
+  History: "تاریخی",
+  Horror: "ترسناک",
+  Kids: "کودکان",
+  Music: "موسیقی",
+  Mystery: "رازآلود",
+  News: "خبری",
+  Reality: "رئالیتی",
+  Romance: "عاشقانه",
+  "Sci-Fi & Fantasy": "علمی‌تخیلی و فانتزی",
+  "Science Fiction": "علمی‌تخیلی",
+  Soap: "سریال دنباله‌دار",
+  "TV Movie": "فیلم تلویزیونی",
+  Talk: "گفت‌وگومحور",
+  Thriller: "هیجان‌انگیز",
+  War: "جنگی",
+  "War & Politics": "جنگی و سیاسی",
+  Western: "وسترن",
+};
+const CODE = { movie: 0, series: 1, anime: 2, animation: 3, collection: 4, other: 5 };
+
+const TAIL = [
+  /\s*بدون سانسور\s+با\s+زیرنویس فارسی چسبیده\s*$/,
+  /\s*بدون سانسور\s+و\s+زیرنویس فارسی\s*$/,
+  /\s*بدون سانسور\s*$/,
+  /\s*با\s+زیرنویس فارسی چسبیده\s*$/,
+  /\s*زیرنویس فارسی چسبیده\s*$/,
+  /\s*رایگان و کامل\s*$/,
+  /\s*کامل و رایگان\s*$/,
+  /\s*رایگان\s*$/,
+];
+
+function unescapeHtml(s) {
+  return String(s || "")
+    .replace(/&#0*39;|&#8217;|&rsquo;/g, "'")
+    .replace(/&#0*34;|&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ");
+}
+
+function cleanTitle(raw) {
+  let s = unescapeHtml(raw).replace(/\s+/g, " ").trim().replace(/^دانلود\s+/, "");
+  let type = "other";
+  const m = s.match(/^(فیلم|سریال|انیمیشن|انیمه|کالکشن|مراسم|استندآپ|استند)\s+/);
+  if (m) {
+    s = s.slice(m[0].length);
+    type = { فیلم: "movie", سریال: "series", انیمیشن: "animation", انیمه: "anime", کالکشن: "collection" }[m[1]] || "other";
+  }
+  for (const re of TAIL) s = s.replace(re, "");
+  return { title: s.replace(/\s+/g, " ").trim(), type };
+}
+
+function yearOf(title) {
+  const m = title.match(/\b(19\d\d|20\d\d)\b/g);
+  if (!m) return 0;
+  const y = +m[m.length - 1];
+  // titles like "Blade Runner 2099" are names, not release years
+  return y >= 1900 && y <= 2028 ? y : 0;
+}
+
+function flags(q) {
+  const t = String(q || "").toLowerCase();
+  let f = 0;
+  if (/2160|4k|\buhd\b/.test(t)) f |= 1;
+  if (/1080/.test(t)) f |= 2;
+  if (/720/.test(t)) f |= 4;
+  if (/480/.test(t)) f |= 8;
+  if (/دوبله|صوت|دوزبانه|dubbed|2dub|dual[.\-_ ]?audio/.test(t)) f |= 16;
+  return f;
+}
+
+function qualityFromUrl(u) {
+  const t = String(u || "").toLowerCase();
+  if (/2160|4k/.test(t)) return "4K 2160p";
+  if (/1080/.test(t)) return "1080p";
+  if (/720/.test(t)) return "720p";
+  if (/480/.test(t)) return "480p";
+  return "";
+}
+
+// ---------- link classification ----------
+const EP_RE = /s\d{1,2}e\d{1,3}|[?&]episode=|\bقسمت\s*\d|فصل\s*\d/i;
+const DUB_RE = /دوبله|دوزبانه|dubbed|dub\b|dual[.\-_ ]?audio|2dub/i;
+const HARD_RE = /hardsub|hard[.\-_ ]?sub|چسبیده/i;
+const SOFT_RE = /softsub|soft[.\-_ ]?sub|subbed|blusub|farsi[.\-_ ]?sub|\/sub\/|زیرنویس/i;
+const NOSUB_RE = /nosub|no[.\-_ ]?sub/i;
+
+function rank(l) {
+  const t = ((l.q || "") + " " + l.u).toLowerCase();
+  if (/2160|4k|uhd/.test(t)) return 4;
+  if (/1080/.test(t)) return 3;
+  if (/720/.test(t)) return 2;
+  if (/480/.test(t)) return 1;
+  return 0;
+}
+
+function qLabel(l) {
+  if (l.q) return l.q;
+  const r = rank(l);
+  return r === 4 ? "4K" : r === 3 ? "1080p" : r === 2 ? "720p" : r === 1 ? "480p" : "";
+}
+
+function subType(l) {
+  const s = l.u + " " + l.l + " " + l.q;
+  if (HARD_RE.test(s)) return "hard";
+  if (SOFT_RE.test(s)) return "soft";
+  if (NOSUB_RE.test(s)) return "nosub";
+  return "";
+}
+
+function isDub(l) {
+  return DUB_RE.test(l.q + " " + l.l + " " + l.u);
+}
+
+// season + episode out of "S01E02", "?season=2&episode=5" or the label "قسمت 3"
+const SE_RE = /s(\d{1,2})[.\-_ ]?e(\d{1,3})/i;
+function epInfo(l) {
+  const s = (l.u || "") + " " + (l.l || "");
+  let m = s.match(SE_RE);
+  if (m) return { season: Math.max(1, +m[1]), ep: +m[2] };
+  const em = l.u.match(/[?&]episode=(\d+)/i) || (l.l || "").match(/قسمت\s*(\d+)/) || (l.u || "").match(/قسمت\s*(\d+)/);
+  if (!em) return null;
+  const sm = l.u.match(/[?&]season=(\d+)/i) || (l.l || "").match(/فصل\s*(\d+)/);
+  return { season: sm ? Math.max(1, +sm[1]) : 1, ep: +em[1] };
+}
+
+// season -> episode -> one link per quality
+function buildSeasons(links) {
+  const seasons = new Map();
+  for (const l of links) {
+    const info = epInfo(l);
+    const s = info ? info.season : 0; // 0 = loose links, no episode number
+    const e = info ? info.ep : 0;
+    let eps = seasons.get(s);
+    if (!eps) seasons.set(s, (eps = new Map()));
+    let arr = eps.get(e);
+    if (!arr) eps.set(e, (arr = []));
+    arr.push(l);
+  }
+
+  const out = [];
+  for (const [season, eps] of [...seasons].sort((a, b) => a[0] - b[0])) {
+    const list = [];
+    for (const [ep, arr] of [...eps].sort((a, b) => a[0] - b[0])) {
+      const byQ = new Map();
+      for (const l of arr) {
+        const key = `${rank(l)}|${isDub(l) ? 1 : 0}`;
+        const prev = byQ.get(key);
+        if (!prev || String(l.q).length > String(prev.q).length) byQ.set(key, l);
+      }
+      // normal releases first, then dubbed, each best quality first
+      const sorted = [...byQ.values()].sort((a, b) => (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || rank(b) - rank(a));
+      list.push([ep, sorted.map((l) => [l.u, qLabel(l), subType(l), isDub(l) ? 1 : 0])]);
+    }
+    out.push([season, list]);
+  }
+  return out;
+}
+
+// Three quality buttons + every dubbed quality + one backup link.
+// Episodic titles (series) keep every episode instead.
+function curate(rawLinks) {
+  const seen = new Set();
+  const links = [];
+  for (const l of rawLinks) {
+    if (!l.u || seen.has(l.u)) continue;
+    seen.add(l.u);
+    links.push(l);
+  }
+
+  const episodic = links.filter((l) => epInfo(l)).length >= 3;
+  if (episodic) return { episodic: true, seasons: buildSeasons(links) };
+
+  const byQuality = (a, b) => rank(b) - rank(a) || String(a.u).length - String(b.u).length;
+  const dubLinks = links.filter(isDub).sort(byQuality);
+  const plain = links.filter((l) => !isDub(l)).sort(byQuality);
+
+  const main = [];
+  const usedRanks = new Set();
+  for (const l of plain) {
+    const r = rank(l);
+    if (r && !usedRanks.has(r)) {
+      usedRanks.add(r);
+      main.push(l);
+      if (main.length === MAX_MAIN) break;
+    }
+  }
+  // fewer than three distinct qualities available: fill up with the best rest
+  for (const l of plain) {
+    if (main.length >= MAX_MAIN) break;
+    if (!main.includes(l)) main.push(l);
+  }
+
+  const dub = [];
+  const dubRanks = new Set();
+  for (const l of dubLinks) {
+    const r = rank(l);
+    if (dubRanks.has(r)) continue;
+    dubRanks.add(r);
+    dub.push(l);
+  }
+
+  const taken = new Set([...main, ...dub].map((l) => l.u));
+  const alt = plain.find((l) => !taken.has(l.u)) || dubLinks.find((l) => !taken.has(l.u)) || null;
+
+  return { episodic: false, main, dub, alt };
+}
+
+const ser = (l) => [l.u, qLabel(l), subType(l)];
+
+// ---------- collect ----------
+// some scraped URLs carry HTML entities ("&#038;episode=3"), which break both the
+// link and season/episode parsing
+function fixUrl(u) {
+  return String(u || "").replace(/&#0*38;|&amp;/g, "&").replace(/&#0*0?39;|&#8217;/g, "'").trim();
+}
+
+const recs = new Map();
+function push(title, type, links) {
+  const key = title.toLowerCase();
+  let r = recs.get(key);
+  if (!r) {
+    r = { t: title, type, links: [] };
+    recs.set(key, r);
+  }
+  for (const raw of links) {
+    const l = { ...raw, u: fixUrl(raw.u) };
+    if (!l.u) continue;
+    if (!r.links.some((e) => e.u === l.u)) r.links.push(l);
+  }
+}
+
+// ---- source 1: f2mland ----
+const f2m = JSON.parse(fs.readFileSync("f2mland_links.json", "utf8"));
+for (const x of f2m) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = c.type;
+  if (type === "other" && /\/series\//.test(x.url)) type = "series";
+  const links = (x.downloads || [])
+    .filter((d) => d && d.url)
+    .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0 }));
+  push(c.title, type, links);
+}
+
+// ---- source 2: zardfilm ----
+const zf = JSON.parse(fs.readFileSync("zardfilm_links.json", "utf8"));
+for (const x of zf) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = c.type;
+  if (type === "other" && /\/series\//.test(x.url)) type = "series";
+  const list = (x.downloads || []).filter(Boolean);
+  const links = list.map((u) => ({
+    u: typeof u === "string" ? u : u.url,
+    q: typeof u === "string" ? qualityFromUrl(u) : (u.quality || "").trim(),
+    l: typeof u === "string" ? "" : (u.label || "").trim(),
+    s: 1,
+  }));
+  push(c.title, type, links);
+}
+
+// ---- attach TMDB metadata (optional, built by enrich_tmdb.js) ----
+let rows = [...recs.values()].map((r) => ({ ...r, y: yearOf(r.t) }));
+let tmdb = { items: {} };
+try {
+  tmdb = JSON.parse(fs.readFileSync("tmdb_cache.json", "utf8"));
+} catch (_) {}
+let hits = 0;
+for (const r of rows) {
+  const key = cacheKey(r.t, r.type, r.y);
+  const hit = key && tmdb.items && tmdb.items[key];
+  if (hit && !hit.miss) {
+    r.tm = hit;
+    hits++;
+    if (!r.y && hit.y) r.y = hit.y;
+  }
+}
+if (hits) console.log("tmdb matches:", hits, "/", rows.length);
+
+// ---- merge rows that point at the same TMDB id ----
+const groups = new Map();
+const mergedRows = [];
+let mergeCount = 0;
+for (const r of rows) {
+  const id = r.tm ? `${r.tm.m}:${r.tm.id}` : "";
+  if (!id) {
+    mergedRows.push(r);
+    continue;
+  }
+  const g = groups.get(id);
+  if (!g) {
+    r.rawCount = r.links.length;
+    groups.set(id, r);
+    mergedRows.push(r);
+    continue;
+  }
+  mergeCount++;
+  for (const l of r.links) if (!g.links.some((e) => e.u === l.u)) g.links.push(l);
+  if (r.rawCount > g.rawCount) {
+    g.rawCount = r.rawCount;
+    g.t = r.t; // keep the richest title for the merged card
+  }
+  if (!g.y && r.y) g.y = r.y;
+  if (r.type === "series") g.type = "series";
+}
+console.log("merged duplicate cards:", mergeCount, "->", mergedRows.length, "cards");
+
+// ---- curate links and sort ----
+for (const r of mergedRows) {
+  r.cur = curate(r.links);
+  r.y = r.y || (r.tm && r.tm.y) || 0;
+}
+
+rows = mergedRows.sort((a, b) => (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
+rows.forEach((r, i) => (r._idx = i));
+
+// ---- category mask per title (genres + region + trending) ----
+let trending = { movie: {}, tv: {} };
+try { trending = JSON.parse(fs.readFileSync("trending.json", "utf8")); } catch (_) {}
+for (const k of ["movie", "tv"]) for (const p of ["week", "month", "year"]) trending[k][p] = new Set(trending[k][p] || []);
+const GENRE_BIT = Object.fromEntries(Object.keys(GENRE_FA).map((g, i) => [g, i]));
+const ASIAN_LANGS = new Set(["zh", "ja", "ko", "th", "vi", "id", "ms", "tl"]);
+const ASIAN_COUNTRIES = new Set(["CN", "JP", "KR", "TH", "VN", "ID", "MY", "PH", "TW", "HK"]);
+for (const r of rows) {
+  let genreMask = 0;
+  let specialMask = 0;
+  const tm = r.tm;
+  if (tm) {
+    for (const g of tm.g || []) {
+      const b = GENRE_BIT[g];
+      if (b !== undefined) genreMask |= (1 << b);
+    }
+    const ol = tm.ol;
+    const oc = tm.oc || [];
+    if (ASIAN_LANGS.has(ol) || oc.some((c) => ASIAN_COUNTRIES.has(c))) specialMask |= (1 << 0);
+    if (ol === "tr" || oc.includes("TR")) specialMask |= (1 << 1);
+    if ((ol === "hi" || ol === "ur") && oc.includes("IN")) specialMask |= (1 << 2);
+    const media = tm.m === "tv" ? "tv" : "movie";
+    const id = tm.id;
+    if (id && trending[media].week.has(id)) specialMask |= (1 << 3);
+    if (id && trending[media].month.has(id)) specialMask |= (1 << 4);
+    if (id && trending[media].year.has(id)) specialMask |= (1 << 5);
+  }
+  r.catMask = genreMask;
+  r.specialMask = specialMask;
+}
+
+fs.mkdirSync(OUT, { recursive: true });
+for (const f of fs.readdirSync(OUT)) {
+  if (/^(shards-\d+\.js|data-index\.js)$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true });
+}
+fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
+
+const index = [];
+let totalLinks = 0;
+let shardNo = 0;
+for (let i = 0; i < rows.length; i += PER_SHARD) {
+  const chunk = rows.slice(i, i + PER_SHARD);
+  const data = {
+    start: i,
+    recs: chunk.map((r) => {
+      const rec = {};
+      if (r.cur.episodic) {
+        rec.s = r.cur.seasons;
+      } else {
+        rec.d = r.cur.main.map(ser);
+        if (r.cur.dub.length) rec.dub = r.cur.dub.map(ser);
+        if (r.cur.alt) rec.alt = ser(r.cur.alt);
+      }
+      if (r.tm) {
+        if (r.tm.ov) rec.ov = r.tm.ov;
+        if (r.tm.g && r.tm.g.length) rec.g = r.tm.g.map((g) => GENRE_FA[g] || g);
+        if (r.tm.n) rec.n = r.tm.n;
+        if (r.tm.on) rec.on = r.tm.on;
+        if (r.tm.b) rec.b = r.tm.b;
+        if (r.tm.ad) rec.ad = r.tm.ad;
+      }
+      return rec;
+    }),
+  };
+  fs.writeFileSync(path.join(OUT, `shards-${shardNo}.js`), `window.LIB_SHARD(${shardNo},${JSON.stringify(data)});`);
+
+  for (const r of chunk) {
+    let shown;
+    if (r.cur.episodic) {
+      shown = [];
+      for (const [, eps] of r.cur.seasons) for (const [, links] of eps) shown.push(...links);
+    } else {
+      shown = [...r.cur.main, ...r.cur.dub, ...(r.cur.alt ? [r.cur.alt] : [])];
+    }
+    let f = 0;
+    if (r.cur.episodic) {
+      // episodic links are already compact arrays: [url, quality, sub, dub]
+      for (const [, eps] of r.cur.seasons) {
+        for (const [, links] of eps) {
+          for (const l of links) f |= flags((l[1] || "") + " " + l[0] + (l[3] ? " dubbed" : ""));
+        }
+      }
+    } else {
+      for (const l of shown) f |= flags(qLabel(l) + " " + l.u);
+    }
+    totalLinks += shown.length;
+    index.push([
+      r.t,
+      r.y,
+      CODE[r.type] ?? 5,
+      0, // source mask is gone: the UI must not show where a link came from
+      f,
+      shown.length,
+      shardNo,
+      (r.tm && r.tm.p) || "",
+      r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
+      r.catMask || 0,
+      r.specialMask || 0,
+    ]);
+  }
+  shardNo++;
+}
+
+const GENRE_LIST = Object.keys(GENRE_FA);
+const categories = [
+  { label: "همه", bit: -1 },
+  { label: "آسیایی", bit: 27 },
+  { label: "ترکی", bit: 28 },
+  { label: "بالیوود", bit: 29 },
+  { label: "محبوب این هفته", bit: 30 },
+  { label: "محبوب این ماه", bit: 31 },
+  { label: "محبوب این سال", bit: 32 },
+  ...GENRE_LIST.map((g) => ({ label: GENRE_FA[g] || g, bit: GENRE_BIT[g] })),
+];
+
+// ---------- featured series for the home carousel ----------
+const featuredSeries = rows
+  .filter((r) => r.type === "series" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov))
+  .sort((a, b) => (b.tm.r || 0) - (a.tm.r || 0) || (b.y || 0) - (a.y || 0))
+  .slice(0, 30)
+  .map((r) => ({
+    i: r._idx,
+    t: r.t,
+    en: (r.tm && (r.tm.on || r.tm.n)) || r.t,
+    fa: (r.tm && r.tm.n) || r.t,
+    y: r.y || 0,
+    p: (r.tm && r.tm.p) || "",
+    b: (r.tm && r.tm.b) || "",
+    g: (r.tm && r.tm.g) ? (r.tm.g.map((x) => GENRE_FA[x] || x)) : [],
+    r: r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
+    ov: r.tm.ov,
+    ad: r.tm.ad || "",
+  }));
+
+const meta = {
+  titles: index.length,
+  links: totalLinks,
+  shards: shardNo,
+  perShard: PER_SHARD,
+  types: TYPES,
+  categories: categories,
+  built: new Date().toISOString().slice(0, 10),
+};
+fs.writeFileSync(
+  path.join(OUT, "data-index.js"),
+  `window.LIB_META=${JSON.stringify(meta)};\nwindow.LIB_INDEX=${JSON.stringify(index)};\nwindow.LIB_FEATURED=${JSON.stringify(featuredSeries)};\n`
+);
+
+console.log("titles:", meta.titles, "links:", meta.links, "shards:", meta.shards);
+console.log("index KB:", Math.round(fs.statSync(path.join(OUT, "data-index.js")).size / 1024));
+
+// always ship a fresh upload package next to the site
+const zip = zipDirectory(OUT, "site-upload.zip");
+console.log(`site-upload.zip: ${zip.files} files, ${(zip.bytes / 1048576).toFixed(1)} MB`);

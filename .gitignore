@@ -1,0 +1,10 @@
+*.log
+*.apk
+*.idsig
+site-upload.zip
+preview-*.png
+build/
+.wrangler/
+.tmp-*
+test-results/
+node_modules/
