@@ -556,7 +556,9 @@
     else if (e.code === "KeyF") { e.preventDefault(); toggleFull(); }
   });
 
-  $("#pclose").addEventListener("click", stopPlayer);
+      $("#pclose").addEventListener("click", stopPlayer);
+    const pfull = $("#pfull");
+    if (pfull) pfull.addEventListener("click", () => { toggleFull(); if (pfull) pfull.textContent = isFs() ? "خروج تمام‌صفحه" : "تمام‌صفحه"; });
   vid.addEventListener("error", () => {
     if (!vid.getAttribute("src")) return;
     // try the next quality before giving up

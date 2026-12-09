@@ -315,7 +315,7 @@ select {
 }
 .vc-btn:hover { background: rgba(255,255,255,.22); }
 .vc-play { width: 58px; height: 58px; font-size: 22px; }
-.vc-small { width: 34px; height: 34px; font-size: 13px; }
+.vc-small { width: 40px; height: 40px; font-size: 14px; }
 .vc-bottom { display: flex; flex-direction: column; gap: 6px; }
 .vseek {
   width: 100%;
@@ -329,6 +329,7 @@ select {
   gap: 8px;
   color: #fff;
   font-size: 12px;
+  flex-wrap: wrap;
 }
 .vtime { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vc-spacer { flex: 1; }
