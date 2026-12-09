@@ -442,6 +442,8 @@
     playerBox.hidden = false;
     vid.src = playQueue[playIndex];
     vid.load();
+    const pn = document.getElementById("pnative");
+    if (pn) { pn.hidden = !hasNative(); if (hasNative()) pn.onclick = () => { if (window.Android && typeof window.Android.playVideo === "function") window.Android.playVideo(String(playQueue[playIndex])); }; }
     vspeed.value = "1";
     vid.playbackRate = 1;
     vid.muted = false;
@@ -569,6 +571,7 @@
     }
     const src = vid.src || playQueue[playIndex] || "";
     pinfo.textContent = "پخش در مرورگر نشد. اگر VPN روشن است خاموشش کن؛ سرور فیلم درخواست‌های VPN را رد می‌کند.";
+    if (hasNative() && src) { try { window.Android.playVideo(String(src)); } catch (e) {} }
     // guide to VLC
     const meta = playerBox.querySelector(".pmeta");
     const old = meta.querySelector(".vlc-guide");
