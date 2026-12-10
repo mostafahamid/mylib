@@ -1,4 +1,6 @@
 *.log
+.tmdb_key
+.update.lock
 *.apk
 *.idsig
 site-upload.zip

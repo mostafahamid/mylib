@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # Refresh sources, metadata, and deploy. Schedule with cron/Task Scheduler.
+#   QUICK=1     skip the slow full sitemap crawl (daily runs)
+#   NO_DEPLOY=1 build only, do not publish (local test)
+#   BUILD_APK=1 also rebuild the APK
 set -euo pipefail
 cd "$(dirname "$0")"
 
-echo "== scrape sources =="
-bun scrape_zardfilm.js || true
-bun scrape_f2mland.js || true
+QUICK="${QUICK:-0}"
 
-echo "== quick update (new titles + dub/imdb tags) =="
+if [ "$QUICK" = "1" ]; then
+  echo "== full scrape skipped (QUICK=1) =="
+else
+  echo "== scrape sources =="
+  bun scrape_zardfilm.js || true
+  bun scrape_f2mland.js || true
+fi
+
+echo "== quick update (new titles + dub/hardsub/imdb tags) =="
 bun refresh_f2mland.js || true
 
 echo "== tmdb enrich (incremental) =="
@@ -22,7 +31,11 @@ if [ "${BUILD_APK:-0}" = "1" ]; then
   bash android/build.sh
 fi
 
-echo "== deploy =="
-wrangler pages deploy site --project-name mylib-site
+if [ "${NO_DEPLOY:-0}" = "1" ]; then
+  echo "== deploy skipped (NO_DEPLOY=1) =="
+else
+  echo "== deploy =="
+  wrangler pages deploy site --project-name mylib-site
+fi
 
 echo "== done =="

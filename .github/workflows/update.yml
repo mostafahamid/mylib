@@ -2,12 +2,21 @@ name: Auto update library
 
 on:
   schedule:
-    - cron: "0 3 * * *"   # daily 03:00 UTC
+    - cron: "0 3 * * 1-6"   # quick refresh, Monday-Saturday 03:00 UTC
+    - cron: "0 2 * * 0"     # full source crawl, Sunday 02:00 UTC
+  push:
+    paths:
+      - ".github/workflows/update.yml"
   workflow_dispatch:        # manual run
+
+concurrency:
+  group: library-update
+  cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +32,9 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           TMDB_PROXY: ""
           BUILD_APK: "0"
+          QUICK: ${{ github.event.schedule == '0 2 * * 0' && '0' || '1' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bash update_sources.sh
-
+        run: |
+          echo "mode: QUICK=$QUICK"
+          bash update_sources.sh

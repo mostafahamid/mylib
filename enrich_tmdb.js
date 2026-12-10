@@ -30,9 +30,9 @@ const MIN_SCORE = 45;
 // ---------- read titles from the built index ----------
 function readIndex() {
   const src = fs.readFileSync("site/data-index.js", "utf8");
-  const start = src.indexOf("LIB_INDEX=") + "LIB_INDEX=".length;
-  const end = src.lastIndexOf("];") + 1;
-  return JSON.parse(src.slice(start, end));
+  const m = src.match(/LIB_INDEX=(\[[\s\S]*?\]);/);
+  if (!m) throw new Error("LIB_INDEX not found in site/data-index.js");
+  return JSON.parse(m[1]);
 }
 
 // ---------- http ----------
