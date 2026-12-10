@@ -247,13 +247,14 @@ function fixUrl(u) {
 }
 
 const recs = new Map();
-function push(title, type, links) {
+function push(title, type, links, tfa) {
   const key = title.toLowerCase();
   let r = recs.get(key);
   if (!r) {
     r = { t: title, type, links: [] };
     recs.set(key, r);
   }
+  if (!r.tfa && tfa) r.tfa = tfa;
   for (const raw of links) {
     const l = { ...raw, u: fixUrl(raw.u) };
     if (!l.u) continue;
@@ -273,7 +274,8 @@ for (const x of f2m) {
   const links = (x.downloads || [])
     .filter((d) => d && d.url)
     .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
-  push(c.title, type, links);
+  // Persian name from the source, used only when the page title has no Persian
+  push(c.title, type, links, String(x.title_fa || "").trim());
 }
 
 // ---- source 2: zardfilm ----
@@ -335,6 +337,7 @@ for (const r of rows) {
     g.t = r.t; // keep the richest title for the merged card
   }
   if (!g.y && r.y) g.y = r.y;
+  if (!g.tfa && r.tfa) g.tfa = r.tfa;
   if (r.type === "series") g.type = "series";
 }
 console.log("merged duplicate cards:", mergeCount, "->", mergedRows.length, "cards");
@@ -384,6 +387,10 @@ for (const f of fs.readdirSync(OUT)) {
   if (/^(shards-\d+\.js|data-index\.js)$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true });
 }
 fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
+
+// Card title: add the source Persian name when the page title is Latin only.
+const HAS_FA = /[\u0600-\u06FF]/;
+const displayTitle = (r) => (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
 
 const index = [];
 let totalLinks = 0;
@@ -435,7 +442,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
     }
     totalLinks += shown.length;
     index.push([
-      r.t,
+      displayTitle(r),
       r.y,
       CODE[r.type] ?? 5,
       0, // source mask is gone: the UI must not show where a link came from
