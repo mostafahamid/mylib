@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت کتابخانه</title>
+<link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<!-- login -->
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="login-box">
+    <h1>ورود مدیر</h1>
+    <label>نام کاربری<input id="user" autocomplete="username" required></label>
+    <label>رمز عبور<input id="pass" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="btn primary">ورود</button>
+    <p id="loginError" class="err"></p>
+  </form>
+</section>
+
+<!-- panel -->
+<main id="panel" hidden>
+  <header class="top">
+    <div>
+      <h1>مدیریت کتابخانه</h1>
+      <p class="sub">سایت و اپ هر دو از همین داده ساخته می‌شوند.</p>
+    </div>
+    <button id="logout" class="btn">خروج</button>
+  </header>
+
+  <section id="stats" class="stats"></section>
+
+  <section class="actions">
+    <button id="searchNew" class="btn primary">جست‌وجوی محتوای جدید</button>
+    <button id="build" class="btn">ساخت سایت</button>
+    <button id="deploy" class="btn">انتشار روی سایت</button>
+    <span id="job" class="job"></span>
+  </section>
+
+  <section class="search">
+    <input id="q" placeholder="جست‌وجو در عنوان، نام فارسی، لینک یا IMDb">
+    <div id="filters" class="filters">
+      <button class="chip on" data-filter="">همه</button>
+      <button class="chip" data-filter="dub">دوبله</button>
+      <button class="chip" data-filter="hsub">زیرنویس‌دار</button>
+      <button class="chip" data-filter="series">سریال</button>
+      <button class="chip" data-filter="movie">فیلم</button>
+      <button class="chip" data-filter="nolinks">بدون لینک</button>
+    </div>
+  </section>
+
+  <section class="add">
+    <input id="addUrl" placeholder="لینک صفحهٔ مطلب در f2mland.top را بگذار">
+    <button id="addBtn" class="btn">افزودن</button>
+    <p id="addMsg" class="msg"></p>
+  </section>
+
+  <section id="fresh" class="fresh" hidden>
+    <h2>محتوای جدید پیدا شد <span id="freshCount" class="count"></span></h2>
+    <div id="freshList" class="grid"></div>
+  </section>
+
+  <section class="list-head">
+    <h2>محتواها</h2>
+    <span id="total" class="count"></span>
+    <span id="pageInfo" class="count"></span>
+  </section>
+  <section id="grid" class="grid"></section>
+  <nav class="pager">
+    <button id="prev" class="btn">قبلی</button>
+    <button id="next" class="btn">بعدی</button>
+  </nav>
+
+  <details class="logbox">
+    <summary>آخرین خطوط update.log</summary>
+    <pre id="logText"></pre>
+  </details>
+</main>
+
+<script src="/admin.js"></script>
+</body>
+</html>

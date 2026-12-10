@@ -9,4 +9,4 @@ build/
 .wrangler/
 .tmp-*
 test-results/
-node_modules/
+node_modules/admin_auth.json
