@@ -2,6 +2,7 @@ package com.buffy.library;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -12,6 +13,9 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 public class PlayerActivity extends Activity {
+
+    private VideoView vv;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -20,7 +24,7 @@ public class PlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        VideoView vv = new VideoView(this);
+        vv = new VideoView(this);
         vv.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT));
@@ -35,26 +39,54 @@ public class PlayerActivity extends Activity {
 
         String url = getIntent().getStringExtra("url");
         if (url == null || url.trim().isEmpty()) { finish(); return; }
+        final String cleanUrl = url.trim();
 
         MediaController mc = new MediaController(this);
         mc.setAnchorView(vv);
         vv.setMediaController(mc);
-        vv.setVideoURI(Uri.parse(url));
+        vv.setVideoURI(Uri.parse(cleanUrl));
         vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
             public void onPrepared(android.media.MediaPlayer mp) { vv.start(); }
         });
-        vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
-            public boolean onError(android.media.MediaPlayer mp, int what, int extra) {
+        vv.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+            @Override
+            public boolean onError(MediaPlayer mp, int what, int extra) {
+                try {
+                    String mime = cleanUrl.toLowerCase().contains(".mkv") ? "video/x-matroska" : "video/*";
+                    Intent ext = new Intent(Intent.ACTION_VIEW);
+                    ext.setDataAndType(Uri.parse(cleanUrl), mime);
+                    ext.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (getPackageManager().resolveActivity(ext, 0) != null) {
+                        startActivity(ext);
+                        finish();
+                        return true;
+                    }
+                } catch (Exception ignored) {
+                }
+
                 Toast.makeText(PlayerActivity.this,
-                        "پخش در پلیر داخلی ممکن نشد. از پخش در برنامه یا VLC استفاده کن.",
+                        "پخش در پلیر داخلی ممکن نشد. VLC یا پلیر بیرونی نصب کنید.",
                         Toast.LENGTH_LONG).show();
                 finish();
                 return true;
             }
         });
-        vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
-            public void onCompletion(android.media.MediaPlayer mp) { }
-        });
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (vv != null && vv.isPlaying()) {
+            vv.pause();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (vv != null) {
+            try { vv.stopPlayback(); } catch (Exception ignored) {}
+        }
+        super.onDestroy();
     }
 
     private void hideSystemUi() {

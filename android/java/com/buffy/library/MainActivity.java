@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
             private boolean fallback = false;
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url == null) return true;
+                if (url == null || url.trim().isEmpty()) return true;
                 if (url.startsWith("file://")) return false;
 
                 Uri u = Uri.parse(url);
@@ -99,14 +99,12 @@ public class MainActivity extends Activity {
                     return false;
                 }
 
-                // vlc://<video url> -> open directly in VLC
                 if (url.startsWith("vlc://")) {
                     String target = url.substring("vlc://".length());
-                    openInVlc(target);
+                    openExternalOrInternalPlayer(target);
                     return true;
                 }
 
-                // intent://... -> resolve (used for Android "open in VLC")
                 if (url.startsWith("intent:")) {
                     try {
                         Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
@@ -116,9 +114,7 @@ public class MainActivity extends Activity {
                         } else {
                             Uri data = intent.getData();
                             if (data != null) {
-                                Intent fallback = new Intent(Intent.ACTION_VIEW, data);
-                                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                try { startActivity(fallback); } catch (Exception ignored) {}
+                                openExternalOrInternalPlayer(data.toString());
                             }
                         }
                     } catch (Exception ignored) {
@@ -147,23 +143,72 @@ public class MainActivity extends Activity {
         setContentView(web);
     }
 
-    private void openInVlc(String target) {
-        Uri uri = Uri.parse(target);
-        Intent vlc = new Intent(Intent.ACTION_VIEW);
-        vlc.setPackage("org.videolan.vlc");
-        vlc.setDataAndType(uri, "video/*");
-        vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(vlc);
-            return;
-        } catch (ActivityNotFoundException ignored) {
-        } catch (Exception ignored) {
-        }
-        // fallback: any video player / browser
-        Intent any = new Intent(Intent.ACTION_VIEW, uri);
-        any.setDataAndType(uri, "video/*");
-        any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try { startActivity(any); } catch (Exception ignored) {}
+    private String mimeFor(String url) {
+        String l = (url == null ? "" : url).toLowerCase();
+        if (l.contains(".mkv")) return "video/x-matroska";
+        if (l.contains(".mp4")) return "video/mp4";
+        if (l.contains(".webm")) return "video/webm";
+        if (l.contains(".m4v")) return "video/x-m4v";
+        if (l.contains(".mov")) return "video/quicktime";
+        if (l.contains(".ts")) return "video/mp2ts";
+        if (l.contains(".m3u8")) return "application/x-mpegURL";
+        return "video/*";
+    }
+
+    public void openExternalOrInternalPlayer(String targetUrl) {
+        if (targetUrl == null || targetUrl.trim().isEmpty()) return;
+        final String clean = targetUrl.trim();
+        final String mime = mimeFor(clean);
+        final Uri uri = Uri.parse(clean);
+
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                // 1) try VLC directly with the exact MIME
+                try {
+                    Intent vlc = new Intent(Intent.ACTION_VIEW);
+                    vlc.setPackage("org.videolan.vlc");
+                    vlc.setDataAndType(uri, mime);
+                    vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(vlc);
+                    return;
+                } catch (ActivityNotFoundException ignored) {
+                } catch (Exception ignored) {
+                }
+
+                // 2) try any other installed video player
+                try {
+                    Intent any = new Intent(Intent.ACTION_VIEW);
+                    any.setDataAndType(uri, mime);
+                    any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (getPackageManager().resolveActivity(any, 0) != null) {
+                        startActivity(any);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+
+                // 3) fallback with video/*
+                try {
+                    Intent wild = new Intent(Intent.ACTION_VIEW);
+                    wild.setDataAndType(uri, "video/*");
+                    wild.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (getPackageManager().resolveActivity(wild, 0) != null) {
+                        startActivity(wild);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+
+                // 4) built-in player
+                try {
+                    Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                    i.putExtra("url", clean);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     private void hideSystemUi() {
@@ -187,52 +232,14 @@ public class MainActivity extends Activity {
     public class JsBridge {
         @JavascriptInterface
         public void playVideo(String url) {
-            // Prefer an external player (VLC etc.) so embedded subtitles work.
-            // Pick a MIME type by extension so the system/VLC picks the right decoder.
-            String mime = mimeFor(url);
-            Uri uri = Uri.parse(url);
-            Intent vlc = new Intent(Intent.ACTION_VIEW);
-            vlc.setPackage("org.videolan.vlc");
-            vlc.setDataAndType(uri, mime);
-            vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(vlc);
-                return;
-            } catch (ActivityNotFoundException ignored) {
-            } catch (Exception ignored) {
-            }
-            Intent any = new Intent(Intent.ACTION_VIEW, uri);
-            any.setDataAndType(uri, mime);
-            any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                if (getPackageManager().resolveActivity(any, 0) != null) {
-                    startActivity(any);
-                    return;
-                }
-            } catch (Exception ignored) {
-            }
-            // Fallback to the built-in player.
-            Intent i = new Intent(MainActivity.this, PlayerActivity.class);
-            i.putExtra("url", url);
-            startActivity(i);
-        }
-
-        private String mimeFor(String url) {
-            String l = (url == null ? "" : url).toLowerCase();
-            if (l.contains(".mkv")) return "video/x-matroska";
-            if (l.contains(".mp4")) return "video/mp4";
-            if (l.contains(".webm")) return "video/webm";
-            if (l.contains(".m4v")) return "video/x-m4v";
-            if (l.contains(".mov")) return "video/quicktime";
-            if (l.contains(".ts")) return "video/mp2ts";
-            if (l.contains(".m3u8")) return "application/x-mpegURL";
-            return "video/*";
+            openExternalOrInternalPlayer(url);
         }
 
         @JavascriptInterface
-        public void setFullscreen(boolean on) {
+        public void setFullscreen(final boolean on) {
             playerFullscreen = on;
             runOnUiThread(new Runnable() {
+                @Override
                 public void run() {
                     if (on) {
                         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -274,11 +281,13 @@ public class MainActivity extends Activity {
             .setTitle("خروج")
             .setMessage("آیا می‌خواهید از برنامه خارج شوید؟")
             .setPositiveButton("بله", new DialogInterface.OnClickListener() {
+                @Override
                 public void onClick(DialogInterface d, int w) {
                     finish();
                 }
             })
             .setNegativeButton("خیر", new DialogInterface.OnClickListener() {
+                @Override
                 public void onClick(DialogInterface d, int w) {
                     d.dismiss();
                 }

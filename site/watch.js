@@ -331,8 +331,11 @@
   const pVlc = $("#pVlc");
   if (pVlc) pVlc.onclick = () => {
     if (!videoUrl) return;
-    if (hasNative()) location.href = videoUrl;
-    else window.open(videoUrl, "_blank", "noopener");
+    if (hasNative()) {
+      try { window.Android.playVideo(videoUrl); } catch (e) { location.href = videoUrl; }
+    } else {
+      window.open(videoUrl, "_blank", "noopener");
+    }
   };
   const pNative = $("#pnative");
   if (pNative) {
