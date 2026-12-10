@@ -1,386 +1,657 @@
 (() => {
   "use strict";
+
   const params = new URLSearchParams(location.search);
-  const videoUrl = params.get("u") || "";
+  const rawVideoUrl = params.get("u") || "";
+  const videoUrl = safeHttpUrl(rawVideoUrl);
   const itemIndex = params.has("i") ? Number(params.get("i")) : NaN;
   const label = params.get("title") || "";
+  const rawSubtitleUrl = params.get("s") || params.get("sub") || "";
+  const subtitleUrl = rawSubtitleUrl ? safeHttpUrl(rawSubtitleUrl) : "";
 
   const $ = (s) => document.querySelector(s);
   const hasNative = () => !!(window.Android && typeof window.Android.playVideo === "function");
-  let PV = null;   // <video> for mp4/webm
-  let MP = null;   // movi-player instance for mkv
-  let MPEL = null; // <movi-player> element
+  let PV = null;       // Native HTMLVideoElement
+  let MP = null;       // MoviElement (MKV / other browser-incompatible formats)
+  let MPEL = null;
   let uiTimer = null;
+  let moviLoadPromise = null;
+  let loadGeneration = 0;
+  let selectedMoviSubtitle = "off";
 
-  // one adapter for both players, so every gesture works the same way
-  const media = () => PV || MP;
+  function safeHttpUrl(value) {
+    try {
+      const u = new URL(String(value || ""), location.href);
+      return (u.protocol === "https:" || u.protocol === "http:") ? u.href : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function fileExtension(url) {
+    try {
+      const p = new URL(url).pathname.toLowerCase();
+      const m = p.match(/\.([a-z0-9]+)$/);
+      return m ? m[1] : "";
+    } catch (_) { return ""; }
+  }
+
+  function needsMovi(url) {
+    const ext = fileExtension(url);
+    return ["mkv", "avi", "ts", "m3u8", "mpd", "flv", "wmv"].includes(ext) ||
+      (subtitleUrl && fileExtension(subtitleUrl) === "srt");
+  }
+
+  function media() { return PV || MP; }
+
   function mDur() {
     const m = media();
-    const d = m ? Number(m.duration) : 0;
-    return isFinite(d) && d > 0 ? d : 0;
+    let d = m ? Number(m.duration) : 0;
+    if ((!Number.isFinite(d) || d <= 0) && MP && MP.player && typeof MP.player.getDuration === "function") {
+      d = Number(MP.player.getDuration());
+    }
+    return Number.isFinite(d) && d > 0 ? d : 0;
   }
+
   function mTime() {
     const m = media();
-    const t = m ? Number(m.currentTime) : 0;
-    return isFinite(t) && t > 0 ? t : 0;
+    let t = m ? Number(m.currentTime) : 0;
+    if ((!Number.isFinite(t) || t < 0) && MP && MP.player && typeof MP.player.getCurrentTime === "function") {
+      t = Number(MP.player.getCurrentTime());
+    }
+    return Number.isFinite(t) && t > 0 ? t : 0;
   }
+
   function mVolume() {
     const m = media();
-    return m ? (m.muted ? 0 : Number(m.volume) || 0) : 1;
+    return m ? (m.muted ? 0 : Math.max(0, Math.min(1, Number(m.volume) || 0))) : 1;
   }
-  function mSeek(t) {
-    const m = media(); if (!m) return;
-    try { m.currentTime = t; } catch (e) {}
+
+  function mPaused() {
+    const m = media();
+    if (!m) return true;
+    if (MP && m === MP) {
+      if (!MP.player || typeof MP.player.getState !== "function") return true;
+      return MP.player.getState() !== "playing";
+    }
+    return typeof m.paused === "boolean" ? m.paused : true;
   }
+
+  function mSeek(seconds) {
+    const m = media();
+    if (!m) return;
+    const d = mDur();
+    const target = Math.max(0, d ? Math.min(d, Number(seconds) || 0) : (Number(seconds) || 0));
+    try { m.currentTime = target; }
+    catch (_) {
+      try { if (MP && MP.player && MP.player.seek) MP.player.seek(target); } catch (__) {}
+    }
+  }
+
   function mToggle() {
-    const m = media(); if (!m) return;
+    const m = media();
+    if (!m) return;
     try {
-      if (m.paused) { const q = m.play(); if (q && q.catch) q.catch(() => {}); }
-      else m.pause();
-    } catch (e) {}
+      if (mPaused() || m.ended) {
+        const p = m.play();
+        if (p && typeof p.catch === "function") p.catch((e) => showPlaybackError(e, !!MP));
+      } else {
+        m.pause();
+      }
+    } catch (e) { showPlaybackError(e, !!MP); }
   }
 
   const pTitle = $("#pTitle");
   if (pTitle) {
     if (label) pTitle.textContent = label;
-    else if (!isNaN(itemIndex) && window.LIB_INDEX && window.LIB_INDEX[itemIndex]) pTitle.textContent = window.LIB_INDEX[itemIndex][0];
+    else if (!Number.isNaN(itemIndex) && window.LIB_INDEX && window.LIB_INDEX[itemIndex]) pTitle.textContent = window.LIB_INDEX[itemIndex][0];
     else pTitle.textContent = "پخش";
   }
 
   const VOLK = "zc_vol", MUTEK = "zc_mute";
   function savedVol() {
-    try { const s = localStorage.getItem(VOLK); if (s !== null) return Math.max(0, Math.min(1, parseFloat(s) || 0)); } catch (e) {}
+    try {
+      const s = localStorage.getItem(VOLK);
+      if (s !== null) {
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+      }
+    } catch (_) {}
     return 1;
   }
-  function savedMute() { try { return localStorage.getItem(MUTEK) === "1"; } catch (e) { return false; } }
-  function applyVol(v) { if (v) { v.volume = savedVol(); v.muted = savedMute(); } syncVolUI(); }
-  function setVol(x, unmute) {
-    const v = media(); if (!v) return;
-    v.volume = Math.max(0, Math.min(1, x));
-    if (unmute) v.muted = false;
-    try { localStorage.setItem(VOLK, String(v.volume)); } catch (e) {}
-    syncVolUI();
-  }
-  function toggleMute() {
-    const v = media(); if (!v) return;
-    v.muted = !v.muted;
-    try { localStorage.setItem(MUTEK, v.muted ? "1" : "0"); } catch (e) {}
-    syncVolUI();
-  }
+  function savedMute() { try { return localStorage.getItem(MUTEK) === "1"; } catch (_) { return false; } }
+
   function syncVolUI() {
-    const s = $("#pVol"); if (!s) return;
-    const v = media();
-    const val = v ? (v.muted ? 0 : v.volume) : savedVol();
-    const pct = Math.round((val || 0) * 100);
-    s.value = pct;
-    s.style.backgroundSize = pct + "% 100%";
-    s.disabled = !v;
-    const m = $("#pMute"); if (!m) return;
-    const off = v ? (v.muted || pct === 0) : pct === 0;
-    m.textContent = off ? "🔇" : pct < 55 ? "🔉" : "🔊";
+    const slider = $("#pVol");
+    const mute = $("#pMute");
+    if (!slider) return;
+    const m = media();
+    const value = m ? (m.muted ? 0 : Number(m.volume) || 0) : savedVol();
+    const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
+    slider.value = String(pct);
+    slider.style.backgroundSize = pct + "% 100%";
+    slider.disabled = !m;
+    if (mute) {
+      const off = m ? (m.muted || pct === 0) : (savedMute() || pct === 0);
+      mute.textContent = off ? "🔇" : pct < 55 ? "🔉" : "🔊";
+    }
   }
 
-  function faT(s) {
-    if (!isFinite(s) || s < 0) s = 0;
-    const m = Math.floor(s / 60);
+  function applyVol(m) {
+    if (m) {
+      try { m.volume = savedVol(); } catch (_) {}
+      try { m.muted = savedMute(); } catch (_) {}
+    }
+    syncVolUI();
+  }
+
+  function setVol(value, unmute) {
+    const m = media();
+    if (!m) return;
+    const v = Math.max(0, Math.min(1, Number(value) || 0));
+    try { m.volume = v; } catch (_) {}
+    if (unmute) { try { m.muted = false; } catch (_) {} }
+    try { localStorage.setItem(VOLK, String(v)); } catch (_) {}
+    syncVolUI();
+  }
+
+  function toggleMute() {
+    const m = media();
+    if (!m) return;
+    try { m.muted = !m.muted; } catch (_) {}
+    try { localStorage.setItem(MUTEK, m.muted ? "1" : "0"); } catch (_) {}
+    syncVolUI();
+  }
+
+  function faT(seconds) {
+    let s = Number(seconds);
+    if (!Number.isFinite(s) || s < 0) s = 0;
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
     const r = Math.floor(s % 60);
-    return m + ":" + (r < 10 ? "0" : "") + r;
-  }
-  function tickT() {
-    const dur = mDur(); if (!dur) return;
-    const cur = mTime();
-    const pct = (cur / dur) * 100;
-    const seek = $("#pSeek");
-    if (seek) { seek.value = pct; seek.style.backgroundSize = pct + "% 8px, 100% 8px"; }
-    const time = $("#pTime");
-    if (time) time.textContent = faT(cur) + " / " + faT(dur);
-  }
-  function playerErrorText(v) {
-    const code = v && v.error ? v.error.code : 0;
-    if (code === 1) return "پخش ویدیو متوقف شد.";
-    if (code === 2) return "خطای شبکه یا دسترسی به فایل ویدیو رخ داد.";
-    if (code === 3) return "کدک یا فرمت تصویر/صوت این فایل توسط مرورگر قابل رمزگشایی نیست.";
-    if (code === 4) return "فرمت این فایل در مرورگر پشتیبانی نمی‌شود.";
-    return "مرورگر این فایل را پخش نکرد.";
+    return h ? h + ":" + String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0") : m + ":" + String(r).padStart(2, "0");
   }
 
-  function bindVideo(v) {
-    v.addEventListener("loadedmetadata", () => { const s = $("#pSeek"); if (s && v.duration && isFinite(v.duration)) s.max = 100; tickT(); });
-    v.addEventListener("timeupdate", tickT);
-    v.addEventListener("durationchange", () => { const s = $("#pSeek"); if (s && v.duration && isFinite(v.duration)) s.max = 100; });
-    v.addEventListener("playing", () => { const p = $("#pPlay"); if (p) p.textContent = "⏸"; wakeUI(); });
-    v.addEventListener("pause", () => { const p = $("#pPlay"); if (p) p.textContent = "▶"; wakeUI(); });
-    v.addEventListener("ended", () => { const p = $("#pPlay"); if (p) p.textContent = "↻"; });
-    v.addEventListener("volumechange", syncVolUI);
-    v.addEventListener("error", () => {
-      const t = $("#pTime");
-      if (t) t.textContent = "پخش نشد";
-      const reason = playerErrorText(v);
-      const extra = hasNative()
-        ? ' از دکمهٔ «پخش در برنامه» استفاده کن یا لینک را در VLC باز کن.'
-        : ' لینک را در VLC یا یک پلیر دیگر باز کن.';
-      showMsg(reason + extra);
+  function tickT() {
+    const duration = mDur();
+    const current = mTime();
+    const seek = $("#pSeek");
+    const time = $("#pTime");
+    if (seek) {
+      const pct = duration ? Math.max(0, Math.min(100, current / duration * 100)) : 0;
+      seek.value = String(pct);
+      seek.style.backgroundSize = pct + "% 8px, 100% 8px";
+      seek.disabled = !duration;
+    }
+    if (time) time.textContent = faT(current) + " / " + (duration ? faT(duration) : "--:--");
+  }
+
+  function setPlayIcon(state) {
+    const button = $("#pPlay");
+    if (!button) return;
+    button.textContent = state === "ended" ? "↻" : state === "playing" ? "⏸" : "▶";
+  }
+
+  function showMsg(message, options) {
+    const box = $("#pmsg");
+    const text = $("#pmsgText");
+    const retry = $("#pRetry");
+    const external = $("#pExternal");
+    const opts = options || {};
+    if (!box || !text) return;
+    text.textContent = String(message || "");
+    if (retry) retry.hidden = !opts.retry;
+    if (external) external.hidden = !opts.external;
+    box.hidden = false;
+    box.classList.add("on");
+  }
+
+  function hideMsg() {
+    const box = $("#pmsg");
+    if (box) { box.hidden = true; box.classList.remove("on"); }
+  }
+
+  function errorText(error) {
+    const detail = error && error.detail ? error.detail : error;
+    const msg = detail && (detail.message || detail.title || detail.error);
+    return msg ? String(msg) : "خطای نامشخص در دریافت یا رمزگشایی فایل.";
+  }
+
+  function showPlaybackError(error, canRetry) {
+    const detail = error && error.detail ? error.detail : error;
+    const extra = errorText(detail);
+    showMsg("پخش ویدئو ناموفق بود. ممکن است فرمت، کدک یا دسترسی سرور با پلیر سازگار نباشد. " + extra,
+      { retry: canRetry !== false, external: true });
+    setPlayIcon("paused");
+  }
+
+  function refreshSubtitleMenu(element, autoSelect) {
+    const select = $("#pSub");
+    if (!select || !element) return;
+
+    // MoviElement: its core player is available after loadeddata.
+    if (element === MPEL) {
+      const core = element.player;
+      if (!core || typeof core.getSubtitleTracks !== "function") return;
+      let tracks = [];
+      try { tracks = core.getSubtitleTracks() || []; } catch (_) { tracks = []; }
+      select.textContent = "";
+      const off = document.createElement("option");
+      off.value = "off";
+      off.textContent = "زیرنویس: خاموش";
+      select.appendChild(off);
+      tracks.forEach((track, index) => {
+        const option = document.createElement("option");
+        option.value = String(track.id != null ? track.id : index);
+        option.textContent = track.label || track.name || track.language || track.lang || ("زیرنویس " + (index + 1));
+        option.dataset.language = String(track.language || track.lang || "");
+        select.appendChild(option);
+      });
+      select.hidden = tracks.length === 0;
+      if (!tracks.length) return;
+
+      const persian = tracks.find((track) => /^(per|fas|fa)([-_]|$)/i.test(String(track.language || track.lang || "")) ||
+        /persian|farsi|فارسی/i.test(String(track.label || track.name || "")));
+      const chosen = persian || tracks[0];
+      if (autoSelect && chosen && typeof core.selectSubtitleTrack === "function") {
+        const chosenId = chosen.id != null ? chosen.id : tracks.indexOf(chosen);
+        selectedMoviSubtitle = String(chosenId);
+        select.value = selectedMoviSubtitle;
+        Promise.resolve(core.selectSubtitleTrack(chosenId)).catch(() => {});
+      } else if (selectedMoviSubtitle !== "off" && Array.from(select.options).some((option) => option.value === selectedMoviSubtitle)) {
+        select.value = selectedMoviSubtitle;
+      }
+      return;
+    }
+
+    // Native HTMLVideoElement text tracks (normally external WebVTT).
+    const list = element.textTracks ? Array.from(element.textTracks) : [];
+    select.textContent = "";
+    const off = document.createElement("option");
+    off.value = "off";
+    off.textContent = "زیرنویس: خاموش";
+    select.appendChild(off);
+    list.forEach((track, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = track.label || track.language || ("زیرنویس " + (index + 1));
+      select.appendChild(option);
+    });
+    select.hidden = list.length === 0;
+    const active = list.findIndex((track) => track.mode === "showing");
+    select.value = active >= 0 ? String(active) : "off";
+  }
+
+  function selectSubtitle(value) {
+    if (MP && MP.player && typeof MP.player.selectSubtitleTrack === "function") {
+      selectedMoviSubtitle = value === "off" ? "off" : String(value);
+      const id = value === "off" ? null : Number(value);
+      Promise.resolve(MP.player.selectSubtitleTrack(id)).catch((e) => showMsg("تغییر زیرنویس انجام نشد: " + errorText(e), { external: true }));
+      return;
+    }
+    if (PV && PV.textTracks) {
+      Array.from(PV.textTracks).forEach((track, index) => {
+        track.mode = value !== "off" && String(index) === String(value) ? "showing" : "disabled";
+      });
+    }
+  }
+
+  function bindMedia(element, isMovi) {
+    const on = (name, fn) => element.addEventListener(name, fn);
+    on("loadstart", () => showMsg("در حال اتصال به سرور و بارگذاری ویدئو…"));
+    on("loadedmetadata", () => { tickT(); refreshSubtitleMenu(element, false); });
+    on("loadeddata", () => {
+      hideMsg();
+      tickT();
+      if (isMovi) refreshSubtitleMenu(element, true);
+      else refreshSubtitleMenu(element, false);
+    });
+    on("canplay", () => { tickT(); });
+    on("durationchange", tickT);
+    on("timeupdate", tickT);
+    on("seeking", tickT);
+    on("seeked", tickT);
+    on("playing", () => { hideMsg(); setPlayIcon("playing"); wakeUI(); });
+    on("play", () => setPlayIcon("playing"));
+    on("pause", () => { setPlayIcon("paused"); wakeUI(); });
+    on("ended", () => { setPlayIcon("ended"); tickT(); wakeUI(); });
+    on("volumechange", syncVolUI);
+    on("waiting", () => showMsg("ویدئو در حال بارگذاری ادامهٔ فایل است…"));
+    on("stalled", () => showMsg("دریافت ویدئو متوقف شده؛ اتصال یا دسترسی سرور را بررسی می‌کنیم…", { external: true }));
+    on("error", (event) => showPlaybackError(event, true));
+    on("errordisplay", (event) => {
+      const detail = event && event.detail ? event.detail : {};
+      const msg = [detail.title, detail.message].filter(Boolean).join(" — ") || "پلیر نتوانست این فایل را رمزگشایی کند.";
+      showMsg(msg, { retry: !!detail.canTrySoftware || isMovi, external: true });
+    });
+    on("trackschange", () => refreshSubtitleMenu(element, isMovi));
+    on("subtitletrackchange", () => refreshSubtitleMenu(element, false));
+    on("filerevoked", () => showMsg("دسترسی مرورگر به فایل در پس‌زمینه قطع شد. صفحه را دوباره باز کنید یا با پلیر خارجی ادامه دهید.", { external: true }));
+    on("statechange", (event) => {
+      const state = event && event.detail;
+      if (state === "playing") { hideMsg(); setPlayIcon("playing"); }
+      else if (state === "paused" || state === "ready") setPlayIcon("paused");
+      else if (state === "ended") setPlayIcon("ended");
+      else if (state === "buffering") showMsg("در حال بارگذاری…");
+      else if (state === "error") showPlaybackError(new Error("خطای رمزگشایی یا دریافت فایل"), isMovi);
     });
   }
-  function showMsg(html) {
-    const m = $("#pmsg"); if (!m) return;
-    m.innerHTML = html;
-    m.classList.add("on");
-    m.hidden = false;
-  }
+
   function closeOldVideo() {
-    MP = null; MPEL = null;
-    $("#player").classList.remove("mkv");
+    loadGeneration++;
     const scr = $("#pscr");
-    const old = scr.querySelector("video, movi-player");
-    if (old) { try { old.pause(); } catch (_) {} try { old.removeAttribute("src"); } catch (_) {} try { old.load(); } catch (_) {} old.remove(); }
-  }
-  function isMkv(src) { return /\.mkv(\?|$)/i.test(String(src || "")); }
-  function mountVideo(src) {
-    closeOldVideo();
-    const cleanSrc = String(src || "").trim();
-    if (!cleanSrc) {
-      showMsg("لینک پخش نامعتبر است.");
-      return;
-    }
-
-    const scr = $("#pscr");
-    const ui = $("#pui");
     if (!scr) return;
+    const old = scr.querySelector("video, movi-player");
+    if (old) {
+      try { if (typeof old.pause === "function") old.pause(); } catch (_) {}
+      try { if (old.tagName === "MOVI-PLAYER") old.src = null; else old.removeAttribute("src"); } catch (_) {}
+      try { if (typeof old.load === "function") old.load(); } catch (_) {}
+      old.remove();
+    }
+    PV = null;
+    MP = null;
+    MPEL = null;
+    const player = $("#player");
+    if (player) player.classList.remove("mkv");
+    const sub = $("#pSub");
+    if (sub) { sub.hidden = true; sub.textContent = ""; }
+  }
 
-    if (isMkv(cleanSrc)) {
-      PV = null;
-      if (ui) ui.style.display = "";
-      $("#player").classList.add("mkv");
+  function loadMoviElement() {
+    if (window.customElements && customElements.get("movi-player")) return Promise.resolve();
+    if (moviLoadPromise) return moviLoadPromise;
+    moviLoadPromise = new Promise((resolve, reject) => {
+      if (!window.customElements) { reject(new Error("مرورگر از Web Components پشتیبانی نمی‌کند.")); return; }
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = "https://cdn.jsdelivr.net/npm/movi-player@0.4.1/dist/element.js";
+      let done = false;
+      const timer = setTimeout(() => finish(new Error("بارگذاری موتور پخش MKV بیش از حد طول کشید.")), 22000);
+      function finish(error) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (error) reject(error); else resolve();
+      }
+      script.onload = () => customElements.whenDefined("movi-player").then(() => finish(), finish);
+      script.onerror = () => finish(new Error("دریافت کتابخانهٔ پخش MKV از CDN ناموفق بود."));
+      document.head.appendChild(script);
+    }).catch((error) => {
+      moviLoadPromise = null;
+      throw error;
+    });
+    return moviLoadPromise;
+  }
 
-      const mp = document.createElement("movi-player");
-      mp.setAttribute("src", cleanSrc);
-      mp.setAttribute("controls", "");
-      mp.setAttribute("autoplay", "");
-      mp.setAttribute("playsinline", "");
-      mp.style.width = "100%";
-      mp.style.height = "100%";
-      scr.appendChild(mp);
-      MPEL = mp;
-      MP = mp;
-      $("#player").classList.add("on");
-      applyVol(MP);
+  function mimeFor(url) {
+    const ext = fileExtension(url);
+    return ({ mkv: "video/x-matroska", mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime", ts: "video/mp2t", mpd: "application/dash+xml", m3u8: "application/vnd.apple.mpegurl" })[ext] || "application/octet-stream";
+  }
+
+  async function mountMovi(src, software) {
+    closeOldVideo();
+    const generation = loadGeneration;
+    PV = null;
+      const scr = $("#pscr");
+    const ui = $("#pui");
+    const player = $("#player");
+    if (!scr || !player) return;
+    if (ui) ui.style.display = "";
+    player.classList.add("mkv", "on");
+
+    const element = document.createElement("movi-player");
+    element.setAttribute("noerrorscreen", "");
+    element.setAttribute("nohotkeys", "");
+    element.setAttribute("playsinline", "");
+    element.setAttribute("themecolor", "#ffb020");
+    element.setAttribute("persist", "volume speed subtitlelang audiolang");
+    if (software) element.setAttribute("sw", "");
+    element.style.display = "block";
+    element.style.width = "100%";
+    element.style.height = "100%";
+    element.style.minHeight = "0";
+    scr.appendChild(element);
+    MPEL = element;
+    MP = element;
+    bindMedia(element, true);
+    showMsg("در حال آماده‌سازی موتور پخش ویدئو…");
+
+    try {
+      await loadMoviElement();
+      if (generation !== loadGeneration || !element.isConnected) return;
+      applyVol(element);
       applyZoom();
 
-      let startTries = 0;
-      const startIt = () => {
-        if (!mp.isConnected) return;
-        if (mp.duration && isFinite(mp.duration)) {
-          try {
-            const q = mp.play();
-            if (q && q.catch) q.catch(() => {});
-          } catch (_) {}
-          return;
-        }
-        if (startTries++ < 80) {
-          setTimeout(startIt, 250);
-        } else if (!mDur()) {
-          showMsg(
-            "پخش MKV در مرورگر طول کشید یا پشتیبانی نشد. از «پخش در برنامه» یا VLC استفاده کن."
-          );
-        }
-      };
-      startIt();
-
-      if (!window.__moviLoaded) {
-        window.__moviLoaded = true;
-        const s = document.createElement("script");
-        s.type = "module";
-        s.src = "https://cdn.jsdelivr.net/npm/movi-player/dist/element.js";
-        s.onerror = () => {
-          window.__moviLoaded = false;
-          showMsg(
-            "ماژول پخش MKV لود نشد. لینک را در VLC یا از طریق «پخش در برنامه» باز کن."
-          );
-        };
-        document.head.appendChild(s);
+      if (subtitleUrl) {
+        const subtitleFormat = fileExtension(subtitleUrl) === "srt" ? "srt" : "vtt";
+        element.source({
+          video: { src, type: mimeFor(src) },
+          subtitles: [{ src: subtitleUrl, lang: "fa", label: "زیرنویس فارسی", format: subtitleFormat }]
+        });
+      } else {
+        element.src = src;
       }
 
-      const enableSubs = () => {
-        let attempts = 0;
-        const tryEnable = async () => {
-          let ok = false;
-          try {
-            const pt = mp.player;
-            const tracks = pt && pt.getSubtitleTracks ? pt.getSubtitleTracks() : [];
-            if (tracks && tracks.length) {
-              const faTrack =
-                tracks.find(
-                  (t) =>
-                    /^(per|fas|fa|ایران)/i.test(String(t.language || "")) ||
-                    /persian|farsi|فارسی/i.test(String(t.label || ""))
-                ) || tracks[0];
-              const sel = mp.selectSubtitleTrack
-                ? mp.selectSubtitleTrack(faTrack.id)
-                : pt.selectSubtitleTrack(faTrack.id);
-              const res = await Promise.resolve(sel);
-              ok = res !== false;
-            }
-          } catch (_) {}
-          if (!ok && attempts++ < 40) setTimeout(tryEnable, 500);
-        };
-        tryEnable();
+      const tryPlay = () => {
+        if (generation !== loadGeneration || !element.isConnected) return;
+        try {
+          const result = element.play();
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => showMsg("برای شروع پخش، دکمهٔ پخش را لمس کنید. " + errorText(error), { external: true }));
+          }
+        } catch (error) { showPlaybackError(error, true); }
       };
-      enableSubs();
-      return;
+      element.addEventListener("canplay", tryPlay, { once: true });
+      // Some mobile WebViews dispatch canplay before the listener is attached to a very fast source.
+      if (element.readyState >= 3) tryPlay();
+    } catch (error) {
+      if (generation !== loadGeneration) return;
+      showMsg("موتور پخش این فایل بارگذاری نشد. اتصال اینترنت یا دسترسی به CDN را بررسی کنید. " + errorText(error),
+        { retry: true, external: true });
     }
+  }
 
+  function mountNativeVideo(src) {
+    closeOldVideo();
+    const scr = $("#pscr");
+    const ui = $("#pui");
+    const player = $("#player");
+    if (!scr || !player) return;
     if (ui) ui.style.display = "";
-    const v = document.createElement("video");
-    v.playsInline = true;
-    v.autoplay = true;
-    v.preload = "auto";
-    v.controls = false;
-    v.setAttribute("playsinline", "");
-    v.setAttribute("webkit-playsinline", "");
-    v.src = cleanSrc;
+    const video = document.createElement("video");
+    video.playsInline = true;
+    video.autoplay = true;
+    video.preload = "metadata";
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.controls = false;
 
-    const subUrl = params.get("s") || params.get("sub");
-    if (subUrl) {
-      const tr = document.createElement("track");
-      tr.kind = "subtitles";
-      tr.label = "زیرنویس فارسی";
-      tr.srclang = "fa";
-      tr.src = subUrl;
-      tr.default = true;
-      v.appendChild(tr);
+    if (subtitleUrl && fileExtension(subtitleUrl) === "vtt") {
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.label = "زیرنویس فارسی";
+      track.srclang = "fa";
+      track.src = subtitleUrl;
+      track.default = true;
+      video.appendChild(track);
     }
 
-    PV = v;
-    applyVol(v);
-    scr.appendChild(v);
-    bindVideo(v);
-    $("#player").classList.add("on");
+    PV = video;
+    bindMedia(video, false);
+    scr.appendChild(video);
+    player.classList.add("on");
+    applyVol(video);
     applyZoom();
     wakeUI();
-
-    const go = () => {
-      const p = v.play();
-      if (p && p.catch) p.catch(() => {});
+    const attemptPlay = () => {
+      const result = video.play();
+      if (result && typeof result.catch === "function") {
+        result.catch((error) => showMsg("پخش خودکار مسدود شد؛ برای شروع دکمهٔ پخش را لمس کنید. " + errorText(error), { retry: true, external: true }));
+      }
     };
-    v.addEventListener("loadedmetadata", go, { once: true });
-    v.addEventListener("canplay", go, { once: true });
+    video.addEventListener("loadeddata", attemptPlay, { once: true });
+    video.addEventListener("canplay", attemptPlay, { once: true });
+    video.src = src;
+    video.load();
   }
+
+  function mountVideo(src) {
+    if (needsMovi(src)) mountMovi(src, false);
+    else mountNativeVideo(src);
+  }
+
   function togglePlay() { mToggle(); }
-  function skip(sec) {
-    const dur = mDur(); if (!dur) return;
-    mSeek(Math.max(0, Math.min(dur - 0.5, mTime() + sec)));
-    wakeUI(); tickT();
+  function skip(seconds) {
+    const duration = mDur();
+    if (!duration) return;
+    mSeek(Math.max(0, Math.min(duration, mTime() + seconds)));
+    wakeUI();
+    tickT();
   }
+
   function wakeUI() {
-    const ui = $("#pui"); if (!ui) return;
+    const ui = $("#pui");
+    if (!ui) return;
     ui.classList.remove("hid");
     clearTimeout(uiTimer);
-    uiTimer = setTimeout(() => { const m = media(); if (m && !m.paused) ui.classList.add("hid"); }, 3200);
+    uiTimer = setTimeout(() => {
+      if (media() && !mPaused()) ui.classList.add("hid");
+    }, 3200);
   }
-  function flipUI() { const ui = $("#pui"); if (!ui) return true; ui.classList.toggle("hid"); return !ui.classList.contains("hid"); }
+
+  function openExternalPlayer() {
+    if (!videoUrl) return;
+    try {
+      if (hasNative()) {
+        window.Android.playVideo(videoUrl);
+      } else {
+        window.open(videoUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (_) {
+      showMsg("باز کردن پلیر خارجی ناموفق بود. لینک مستقیم را کپی کنید.", { external: false });
+    }
+  }
 
   function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
   function toggleFull() {
-    const el = $("#player"), v = PV;
+    const element = $("#player");
+    const v = PV;
     if (fsElement()) {
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       if (exit) exit.call(document);
       return;
     }
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    const req = element && (element.requestFullscreen || element.webkitRequestFullscreen);
     if (req) {
-      const p = req.call(el);
-      if (p && p.catch) p.catch(() => { if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen(); });
+      const result = req.call(element);
+      if (result && result.catch) result.catch(() => {
+        if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      });
       return;
     }
-    if (v && v.webkitEnterFullscreen) { v.webkitEnterFullscreen(); return; }
+    if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen();
   }
 
   function closePlayer() {
-    closeOldVideo(); PV = null;
-    if (fsElement()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) ex.call(document); }
-    $("#player").classList.remove("on");
+    closeOldVideo();
+    if (fsElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) exit.call(document);
+    }
+    const player = $("#player");
+    if (player) player.classList.remove("on");
     if (params.get("from") === "app") history.back();
-    else if (!isNaN(itemIndex)) location.href = "details.html?i=" + itemIndex;
+    else if (!Number.isNaN(itemIndex)) location.href = "details.html?i=" + itemIndex;
     else history.back();
   }
 
-  // wire UI
+  // Main control bar.
   const pPlay = $("#pPlay"); if (pPlay) pPlay.onclick = togglePlay;
   const pB10 = $("#pB10"); if (pB10) pB10.onclick = () => skip(-10);
   const pF10 = $("#pF10"); if (pF10) pF10.onclick = () => skip(10);
   const pSeek = $("#pSeek");
-  if (pSeek) pSeek.oninput = (e) => {
-    const dur = mDur(); if (!dur) return;
-    mSeek((+e.target.value / 100) * dur);
-    wakeUI();
-  };
-  const pVol = $("#pVol"); if (pVol) pVol.oninput = (e) => setVol((+e.target.value) / 100, true);
+  if (pSeek) {
+    pSeek.oninput = () => {
+      const duration = mDur();
+      if (!duration) return;
+      const preview = Number(pSeek.value) / 100 * duration;
+      const time = $("#pTime");
+      if (time) time.textContent = faT(preview) + " / " + faT(duration);
+    };
+    pSeek.onchange = () => {
+      const duration = mDur();
+      if (duration) mSeek(Number(pSeek.value) / 100 * duration);
+      wakeUI();
+    };
+  }
+  const pVol = $("#pVol"); if (pVol) pVol.oninput = () => setVol(Number(pVol.value) / 100, true);
   const pMute = $("#pMute"); if (pMute) pMute.onclick = toggleMute;
   const pFull = $("#pFull"); if (pFull) pFull.onclick = toggleFull;
   const pClose = $("#pClose"); if (pClose) pClose.onclick = closePlayer;
   const pPip = $("#pPip");
   if (pPip) pPip.onclick = async () => {
-    const v = PV; if (!v) return;
+    const m = media();
     try {
-      if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await v.requestPictureInPicture();
-    } catch (e) { /* ignore */ }
+      if (PV && document.pictureInPictureEnabled && PV.requestPictureInPicture) {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else await PV.requestPictureInPicture();
+      } else if (MP && typeof MP.requestPictureInPicture === "function") {
+        await MP.requestPictureInPicture();
+      } else {
+        showMsg("تصویر در تصویر برای این نوع پلیر یا مرورگر پشتیبانی نمی‌شود.", { external: true });
+      }
+    } catch (error) { showMsg("فعال‌سازی تصویر در تصویر ناموفق بود: " + errorText(error)); }
   };
   const pVlc = $("#pVlc");
-  if (pVlc) pVlc.onclick = () => {
-    if (!videoUrl) return;
-    if (hasNative()) {
-      try { window.Android.playVideo(videoUrl); } catch (e) { location.href = videoUrl; }
-    } else {
-      window.open(videoUrl, "_blank", "noopener");
-    }
-  };
+  if (pVlc) {
+    pVlc.hidden = hasNative();
+    pVlc.onclick = openExternalPlayer;
+  }
   const pNative = $("#pnative");
   if (pNative) {
     pNative.hidden = !hasNative();
-    if (hasNative()) pNative.onclick = () => {
-      try { if (PV) PV.pause(); } catch (_) {}
-      try { if (MP) MP.pause(); } catch (_) {}
-      window.Android.playVideo(videoUrl);
-    };
+    pNative.onclick = openExternalPlayer;
   }
+  const pSub = $("#pSub");
+  if (pSub) pSub.onchange = () => selectSubtitle(pSub.value);
+  const pRetry = $("#pRetry");
+  if (pRetry) pRetry.onclick = () => {
+    mountMovi(videoUrl, true);
+  };
+  const pExternal = $("#pExternal");
+  if (pExternal) pExternal.onclick = openExternalPlayer;
 
-  ["mousemove", "touchstart"].forEach((ev) => {
-    const pl = $("#player");
-    if (pl) pl.addEventListener(ev, () => wakeUI(), { passive: true });
+  ["mousemove", "touchstart"].forEach((eventName) => {
+    const player = $("#player");
+    if (player) player.addEventListener(eventName, wakeUI, { passive: true });
   });
 
-  document.addEventListener("keydown", (e) => {
-    if (!$("#player").classList.contains("on")) return;
+  document.addEventListener("keydown", (event) => {
+    const player = $("#player");
+    if (!player || !player.classList.contains("on")) return;
     wakeUI();
     if (!media()) return;
-    const k = e.key;
-    const a = document.activeElement;
-    const tn = a && a.tagName;
-    if (tn === "INPUT" || tn === "SELECT" || tn === "TEXTAREA") {
-      if (tn === "INPUT" && (k === "Enter" || k === " ")) { e.preventDefault(); togglePlay(); }
-      return;
-    }
-    if (a && $("#player").contains(a) && /^(BUTTON|A|SUMMARY|LABEL)$/.test(tn) && (k === "Enter" || k === " ")) return;
-    if (k === "Enter" || k === " ") { e.preventDefault(); togglePlay(); }
-    else if (k === "ArrowLeft") { e.preventDefault(); skip(-10); }
-    else if (k === "ArrowRight") { e.preventDefault(); skip(10); }
-    else if (k === "ArrowUp") { e.preventDefault(); setVol(mVolume() + 0.1, true); }
-    else if (k === "ArrowDown") { e.preventDefault(); setVol(mVolume() - 0.1, true); }
-    else if (k === "m" || k === "M") toggleMute();
-    else if (k === "f" || k === "F") toggleFull();
-    else if (k === "Home") { e.preventDefault(); mSeek(0); }
-    else if (k === "End") { e.preventDefault(); mSeek(mDur() - 1); }
+    const target = event.target;
+    const tag = target && target.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (tag === "BUTTON" && (event.key === "Enter" || event.key === " ")) return;
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); togglePlay(); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); skip(-10); }
+    else if (event.key === "ArrowRight") { event.preventDefault(); skip(10); }
+    else if (event.key === "ArrowUp") { event.preventDefault(); setVol(mVolume() + 0.1, true); }
+    else if (event.key === "ArrowDown") { event.preventDefault(); setVol(mVolume() - 0.1, true); }
+    else if (event.key === "m" || event.key === "M") toggleMute();
+    else if (event.key === "f" || event.key === "F") toggleFull();
+    else if (event.key === "Home") { event.preventDefault(); mSeek(0); }
+    else if (event.key === "End") { event.preventDefault(); mSeek(Math.max(0, mDur() - 1)); }
   });
 
-  // ---------- gestures: seek / volume / brightness / pinch zoom / tap to hide ----------
-  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  // Gestures: horizontal swipe seeks; vertical swipe controls volume/brightness; pinch zooms.
+  const clampN = (v, min, max) => Math.max(min, Math.min(max, v));
   const ZKEY = "zc_zoom", BKEY = "zc_bright";
   let zoom = 1, bright = 1;
-  try { zoom = clampN(parseFloat(localStorage.getItem(ZKEY)) || 1, 1, 3); } catch (e) {}
-  try { bright = clampN(parseFloat(localStorage.getItem(BKEY)) || 1, 0.15, 1); } catch (e) {}
+  try { zoom = clampN(parseFloat(localStorage.getItem(ZKEY)) || 1, 1, 3); } catch (_) {}
+  try { bright = clampN(parseFloat(localStorage.getItem(BKEY)) || 1, 0.15, 1); } catch (_) {}
 
   const gdim = $("#gdim"), hud = $("#hud"), hudIcon = $("#hudIcon"), hudText = $("#hudText");
   let hudTimer = 0;
@@ -393,28 +664,28 @@
     hudTimer = setTimeout(() => hud.classList.remove("on"), 900);
   }
   function applyZoom() {
-    const el = PV || MPEL;
-    if (!el) return;
-    el.style.transform = zoom === 1 ? "" : "scale(" + zoom + ")";
+    const element = PV || MPEL;
+    if (!element) return;
+    element.style.transform = zoom === 1 ? "" : "scale(" + zoom + ")";
   }
-  function setZoom(z) {
-    zoom = clampN(z, 1, 3);
-    try { localStorage.setItem(ZKEY, String(zoom)); } catch (e) {}
+  function setZoom(value) {
+    zoom = clampN(value, 1, 3);
+    try { localStorage.setItem(ZKEY, String(zoom)); } catch (_) {}
     applyZoom();
     hudShow("🔍", "اندازه " + zoom.toFixed(1) + "×");
   }
   function applyBright() {
     if (gdim) gdim.style.opacity = String(Math.round((1 - bright) * 100) / 100);
   }
-  function setBright(b) {
-    bright = clampN(b, 0.15, 1);
-    try { localStorage.setItem(BKEY, String(bright)); } catch (e) {}
+  function setBright(value) {
+    bright = clampN(value, 0.15, 1);
+    try { localStorage.setItem(BKEY, String(bright)); } catch (_) {}
     applyBright();
   }
   const zoomBtn = $("#pZoom");
   if (zoomBtn) zoomBtn.onclick = () => {
     const steps = [1, 1.5, 2, 3];
-    setZoom(steps.find((s) => s > zoom + 0.01) || 1);
+    setZoom(steps.find((step) => step > zoom + 0.01) || 1);
     wakeUI();
   };
   applyBright();
@@ -422,33 +693,34 @@
   const scrEl = $("#pscr");
   const uiEl = $("#pui");
   let gx = 0, gy = 0, gt = 0, gMode = "", gStart = 0, gVol0 = 1, gBright0 = 1, gMoved = false, gPinch = 0, gZoom0 = 1;
-  const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const touchDist = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 
-  function gStartEvt(e) {
+  function gStartEvt(event) {
     if (!media() || !scrEl) return;
-    if (e.touches.length === 2) {
+    if (event.touches.length === 2) {
       gMode = "pinch";
-      gPinch = touchDist(e.touches);
+      gPinch = touchDist(event.touches);
       gZoom0 = zoom;
       gMoved = true;
       return;
     }
-    if (e.touches.length !== 1) return;
-    const t = e.touches[0];
-    gx = t.clientX; gy = t.clientY; gt = Date.now();
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    gx = touch.clientX; gy = touch.clientY; gt = Date.now();
     gMode = ""; gMoved = false;
   }
-  function gMoveEvt(e) {
-    if (!media() || !scrEl || !gMode && !e.touches.length) return;
+
+  function gMoveEvt(event) {
+    if (!media() || !scrEl || (!gMode && !event.touches.length)) return;
     if (gMode === "pinch") {
-      if (e.touches.length < 2 || !gPinch) return;
-      e.preventDefault();
-      setZoom(gZoom0 * (touchDist(e.touches) / gPinch));
+      if (event.touches.length < 2 || !gPinch) return;
+      event.preventDefault();
+      setZoom(gZoom0 * (touchDist(event.touches) / gPinch));
       return;
     }
-    if (e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - gx, dy = t.clientY - gy;
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - gx, dy = touch.clientY - gy;
     if (!gMode) {
       if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
       gMoved = true;
@@ -456,61 +728,64 @@
         gMode = "seek";
         gStart = mTime();
       } else {
-        gMode = t.clientX > scrEl.clientWidth / 2 ? "vol" : "bright";
+        gMode = touch.clientX > scrEl.clientWidth / 2 ? "vol" : "bright";
         gVol0 = mVolume();
         gBright0 = bright;
       }
     }
-    e.preventDefault();
+    event.preventDefault();
     if (gMode === "seek") {
-      const dur = mDur();
-      if (!dur) return;
-      const target = clampN(gStart + (dx / scrEl.clientWidth) * Math.min(dur, 240), 0, dur - 0.4);
+      const duration = mDur();
+      if (!duration) return;
+      const target = clampN(gStart + (dx / scrEl.clientWidth) * Math.min(duration, 240), 0, duration);
       mSeek(target);
-      hudShow(dx > 0 ? "⏩" : "⏪", faT(target) + " / " + faT(dur));
+      hudShow(dx > 0 ? "⏩" : "⏪", faT(target) + " / " + faT(duration));
     } else if (gMode === "vol") {
-      const v = clampN(gVol0 - dy / (scrEl.clientHeight * 0.7), 0, 1);
-      setVol(v, true);
-      hudShow(v === 0 ? "🔇" : "🔊", "صدا " + Math.round(v * 100) + "٪");
+      const value = clampN(gVol0 - dy / (scrEl.clientHeight * 0.7), 0, 1);
+      setVol(value, true);
+      hudShow(value === 0 ? "🔇" : "🔊", "صدا " + Math.round(value * 100) + "٪");
     } else if (gMode === "bright") {
-      const b = clampN(gBright0 - dy / (scrEl.clientHeight * 0.7), 0.15, 1);
-      setBright(b);
-      hudShow("☀", "نور " + Math.round((b - 0.15) / 0.85 * 100) + "٪");
+      const value = clampN(gBright0 - dy / (scrEl.clientHeight * 0.7), 0.15, 1);
+      setBright(value);
+      hudShow("☀", "نور " + Math.round((value - 0.15) / 0.85 * 100) + "٪");
     }
   }
-  function gEndEvt(e) {
+
+  function gEndEvt(event) {
     if (!media()) return;
     if (gMode === "pinch") { gMode = ""; gMoved = false; return; }
-    if (!gMoved && Date.now() - gt < 320 && (!e.touches || e.touches.length === 0)) {
+    if (!gMoved && Date.now() - gt < 320 && (!event.touches || event.touches.length === 0)) {
       if (uiEl) {
         uiEl.classList.toggle("hid");
         clearTimeout(uiTimer);
         if (!uiEl.classList.contains("hid")) wakeUI();
       }
-      if (!PV && MPEL) {
-        // mkv: hide or show the player's own control bar
-        if (MPEL.hasAttribute("controls")) MPEL.removeAttribute("controls");
-        else MPEL.setAttribute("controls", "");
-      }
     } else if (gMode === "seek") {
-      tickT();
-      wakeUI();
+      tickT(); wakeUI();
     } else if (gMode) {
       wakeUI();
     }
     gMode = ""; gMoved = false;
   }
+
   if (scrEl) {
-    // capture phase: the mkv player keeps its controls in a shadow tree
     scrEl.addEventListener("touchstart", gStartEvt, { passive: true, capture: true });
     scrEl.addEventListener("touchmove", gMoveEvt, { passive: false, capture: true });
     scrEl.addEventListener("touchend", gEndEvt, { passive: true, capture: true });
     scrEl.addEventListener("touchcancel", gEndEvt, { passive: true, capture: true });
-    scrEl.addEventListener("click", (e) => {
-      if (e.pointerType === "touch") return;
-      if (e.target.tagName === "VIDEO" || e.target.tagName === "MOVI-PLAYER") gEndEvt({ touches: [] });
+    scrEl.addEventListener("click", (event) => {
+      if (event.pointerType === "touch") return;
+      if (event.target && (event.target.tagName === "VIDEO" || event.target.tagName === "MOVI-PLAYER")) gEndEvt({ touches: [] });
     });
   }
 
-  if (videoUrl) mountVideo(videoUrl);
+  if (!videoUrl) {
+    showMsg("لینک ویدئو معتبر نیست یا وجود ندارد.");
+    if (pPlay) pPlay.disabled = true;
+    return;
+  }
+  mountVideo(videoUrl);
+  tickT();
+  syncVolUI();
+  window.addEventListener("pagehide", closeOldVideo, { once: true });
 })();

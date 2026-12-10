@@ -22,6 +22,8 @@
   const clearBtn = $("#clear");
   const sheet = $("#sheet");
   const featuredBox = $("#featured");
+  const homeRails = $("#homeRails");
+  const resultsCount = $("#resultsCount");
   const FEATURED = window.LIB_FEATURED || [];
 
   // ---------- search normalization (shared, see lib.js) ----------
@@ -165,7 +167,9 @@
     const r = IDX[i];
     const el = document.createElement("button");
     el.className = "card";
+    el.type = "button";
     el.dataset.i = String(i);
+    el.setAttribute("aria-label", "مشاهدهٔ جزئیات " + r[0]);
 
     el.appendChild(posterNode(r[7], r[2], "poster"));
 
@@ -264,9 +268,15 @@
 
   function updateStats() {
     const pc = pageCount();
-    stats.textContent = view.length === IDX.length
-      ? `صفحهٔ ${fa(state.page)} از ${fa(pc)} · ${fa(META.titles)} عنوان · ${fa(META.links)} لینک`
-      : `صفحهٔ ${fa(state.page)} از ${fa(pc)} · ${fa(view.length)} نتیجه از ${fa(META.titles)} عنوان`;
+    if (stats) stats.textContent = view.length === IDX.length
+      ? `${fa(META.titles)} عنوان · ${fa(META.links)} نسخه` 
+      : `${fa(view.length)} نتیجه از ${fa(META.titles)} عنوان`;
+    if (resultsCount) {
+      resultsCount.querySelector("strong").textContent = fa(view.length);
+      resultsCount.querySelector("span").textContent = state.q || state.type !== -1 || state.cat !== -1 || state.qf
+        ? "نتیجهٔ جستجو و فیلتر"
+        : "عنوان در آرشیو";
+    }
   }
 
   function renderPage() {
@@ -333,6 +343,16 @@
     qfSelect.value = String(state.qf);
     qfSelect.addEventListener("change", (e) => { state.qf = Number(e.target.value); apply(); });
   }
+  document.querySelectorAll("[data-nav-type]").forEach((nav) => {
+    nav.addEventListener("click", (e) => {
+      e.preventDefault();
+      state.type = Number(nav.dataset.navType);
+      if (chipsBox) chipsBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.type) === state.type));
+      apply();
+      const target = document.querySelector("#catalog");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
 
   // ---------- shards (shared loader in lib.js) ----------
   const loadShard = LIB.loadShard;
@@ -356,7 +376,73 @@
   const dPoster = $("#dPoster");
   const dGenres = $("#dGenres");
   const dOverview = $("#dOverview");
+  const detailPlay = $("#detailPlay");
+  const detailSave = $("#detailSave");
+  const detailShare = $("#detailShare");
+  const detailHint = $("#detailHint");
   let current = null;
+
+  const DETAIL_FAV_KEY = "lib_app_favs";
+  function readDetailFavs() {
+    try { return JSON.parse(localStorage.getItem(DETAIL_FAV_KEY) || "[]") || []; }
+    catch (_) { return []; }
+  }
+  function updateDetailSaveButton(i) {
+    if (!detailSave) return;
+    const saved = readDetailFavs().includes(i);
+    detailSave.classList.toggle("saved", saved);
+    detailSave.innerHTML = saved ? "<span>✓</span> ذخیره‌شده" : "<span>＋</span> افزودن به ذخیره‌ها";
+  }
+  function firstPlayableForRecord(rec) {
+    let links = [];
+    let dub = [];
+    if (rec && Array.isArray(rec.s)) {
+      for (const [, eps] of rec.s) for (const [, episodeLinks] of eps) links.push(...episodeLinks);
+    } else if (rec) {
+      links = [...(rec.d || []), ...(rec.dub || []), ...(rec.alt ? [rec.alt] : [])];
+      dub = rec.dub || [];
+    }
+    const groups = splitPlay(links, dub);
+    return groups.dub[0] || groups.sub[0] || groups.other[0] || links[0] || null;
+  }
+  function setDetailActions(r, rec, i) {
+    const first = firstPlayableForRecord(rec);
+    const seasonsLink = $("#detailSeasonsLink");
+    if (seasonsLink) seasonsLink.hidden = !(rec && Array.isArray(rec.s) && rec.s.length);
+    if (detailPlay) {
+      detailPlay.disabled = !first;
+      detailPlay.innerHTML = first
+        ? `<span>▶</span> ${rec && rec.s ? "تماشای اولین قسمت" : "تماشای فیلم"}`
+        : "نسخهٔ قابل پخش موجود نیست";
+      detailPlay.onclick = () => {
+        if (!first) return;
+        const label = [first[1] || "نسخهٔ انتخابی", first[2] === "soft" ? "softsub" : first[2] === "hard" ? "hardsub" : "", first[3] ? "دوبله" : ""].filter(Boolean).join(" · ");
+        location.href = "watch.html?u=" + encodeURIComponent(first[0]) + "&title=" + encodeURIComponent(r[0] + (label ? " · " + label : "")) + "&i=" + i;
+      };
+    }
+    updateDetailSaveButton(i);
+    if (detailHint) detailHint.textContent = rec && rec.s
+      ? "برای شروع، تماشای اولین قسمت را انتخاب کن؛ فصل‌ها و کیفیت‌های دیگر پایین‌تر قرار دارند."
+      : first ? "نسخه‌های موجود را در ادامه بر اساس دوبله، زیرنویس و کیفیت انتخاب کن."
+      : "برای این عنوان هنوز نسخهٔ قابل پخش ثبت نشده است؛ اطلاعات و لینک‌های موجود را بررسی کن.";
+    if (detailSave) detailSave.onclick = () => {
+      const favs = readDetailFavs();
+      const at = favs.indexOf(i);
+      if (at >= 0) favs.splice(at, 1); else favs.push(i);
+      try { localStorage.setItem(DETAIL_FAV_KEY, JSON.stringify(favs)); } catch (_) {}
+      updateDetailSaveButton(i);
+      toast(at >= 0 ? "از ذخیره‌ها حذف شد" : "به ذخیره‌ها اضافه شد");
+    };
+    if (detailShare) detailShare.onclick = async () => {
+      const shareData = { title: r[0] + " | کتابخانه من", text: "مشاهدهٔ جزئیات " + r[0], url: location.href };
+      try {
+        if (navigator.share) await navigator.share(shareData);
+        else { await copyText(location.href); toast("پیوند صفحه کپی شد"); }
+      } catch (e) {
+        if (e && e.name !== "AbortError") { await copyText(location.href); toast("پیوند صفحه کپی شد"); }
+      }
+    };
+  }
 
   // ---------- in-page player ----------
   const isPlayable = LIB.isPlayable;
@@ -865,6 +951,12 @@
       s.textContent = g;
       dGenres.appendChild(s);
     }
+    if (r[8]) {
+      const rating = document.createElement("span");
+      rating.className = "gchip imdb-chip";
+      rating.textContent = "★ IMDb " + fa(r[8], 1);
+      dGenres.appendChild(rating);
+    }
 
     const all = [...((rec && rec.d) || []), ...((rec && rec.dub) || []), ...(rec && rec.alt ? [rec.alt] : [])];
     const summary = subSummary(all);
@@ -877,6 +969,8 @@
 
     dOverview.textContent = (rec && rec.ov) || "";
     dOverview.hidden = !(rec && rec.ov);
+    const overviewSection = $("#detail-about");
+    if (overviewSection) overviewSection.hidden = !(rec && rec.ov);
 
     if (rec && rec.ad) {
       const adChip = document.createElement("span");
@@ -902,7 +996,8 @@
     stopPlayer();
     queues = [];
     dTitle.textContent = r[0];
-    dSub.textContent = [TYPES[r[2]], r[1] ? fa(r[1]) : "", fa(r[5]) + " لینک"].filter(Boolean).join(" · ");
+    document.title = r[0] + " | کتابخانهٔ من";
+    dSub.textContent = [TYPES[r[2]], r[1] ? fa(r[1]) : "", fa(r[5]) + " نسخه"].filter(Boolean).join(" · ");
     dLinks.innerHTML = '<div class="ld">در حال بارگذاری…</div>';
     dPoster.textContent = "";
     dGenres.textContent = "";
@@ -919,6 +1014,7 @@
 
     const rec = shard.recs[i - shard.start] || {};
     renderMeta(r, rec);
+    setDetailActions(r, rec, i);
 
     if (rec.s) {
       renderSeasons(rec);
@@ -958,7 +1054,12 @@
   function closeSheet() {
     current = null;
     stopPlayer();
-    if (DETAIL_MODE) { history.back(); return; }
+    if (DETAIL_MODE) {
+      let sameSiteReferrer = false;
+      try { sameSiteReferrer = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (_) {}
+      if (sameSiteReferrer) history.back(); else location.href = "index.html";
+      return;
+    }
     sheet.hidden = true;
     document.body.classList.remove("lock");
   }
@@ -1003,6 +1104,49 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !sheet.hidden) closeSheet();
   });
+
+  // ---------- curated home rails ----------
+  function makeHomeRail(title, subtitle, ids) {
+    if (!homeRails || !ids.length) return null;
+    const section = document.createElement("section");
+    section.className = "home-rail";
+    const head = document.createElement("div");
+    head.className = "rail-heading";
+    const copy = document.createElement("div");
+    const kicker = document.createElement("span");
+    kicker.className = "rail-kicker";
+    kicker.textContent = "برای کشف بعدی";
+    const h = document.createElement("h2");
+    h.textContent = title;
+    const p = document.createElement("p");
+    p.textContent = subtitle || "";
+    copy.append(kicker, h, p);
+    head.appendChild(copy);
+    const scroller = document.createElement("div");
+    scroller.className = "rail-track";
+    ids.forEach((i) => {
+      const card = cardFor(i);
+      card.classList.add("rail-card");
+      card.addEventListener("click", () => goDetail(i));
+      scroller.appendChild(card);
+    });
+    section.append(head, scroller);
+    return section;
+  }
+  function renderHomeRails() {
+    if (!homeRails) return;
+    homeRails.textContent = "";
+    const recent = IDX.map((_, i) => i).slice(0, 18);
+    const movies = IDX.map((r, i) => ({ r, i })).filter(x => x.r[2] === 0 && x.r[5] > 0).slice(0, 18).map(x => x.i);
+    const series = IDX.map((r, i) => ({ r, i })).filter(x => x.r[2] === 1 && x.r[5] > 0).slice(0, 18).map(x => x.i);
+    const popular = IDX.map((r, i) => ({ r, i })).filter(x => x.r[8] >= 7.5).sort((a, b) => b.r[8] - a.r[8]).slice(0, 18).map(x => x.i);
+    [
+      makeHomeRail("تازه‌های کتابخانه", "عنوان‌های تازه‌تر در ابتدای آرشیو", recent),
+      makeHomeRail("سریال‌هایی برای دنبال‌کردن", "فصل‌ها و قسمت‌های در دسترس", series),
+      makeHomeRail("فیلم‌های پیشنهادی", "انتخاب‌هایی برای یک شب سینمایی", movies),
+      makeHomeRail("بالاترین امتیازها", "آثاری با امتیاز IMDb بالاتر", popular)
+    ].forEach((node) => node && homeRails.appendChild(node));
+  }
 
   // ---------- featured series carousel ----------
   let featIndex = 0;
@@ -1147,7 +1291,14 @@
     const params = new URLSearchParams(location.search);
     const i = Number(params.get("i"));
     if (!isNaN(i) && i >= 0 && i < IDX.length) openDetail(i);
+    else {
+      dTitle.textContent = "عنوان پیدا نشد";
+      dSub.textContent = "پیوند ممکن است ناقص یا قدیمی باشد.";
+      dLinks.innerHTML = '<div class="ld">این عنوان در آرشیو موجود نیست. <a href="index.html">بازگشت به کتابخانه</a></div>';
+      if (detailPlay) detailPlay.disabled = true;
+    }
   } else {
+    renderHomeRails();
     if (FEATURED.length) {
       renderFeatured();
       featTimer = setInterval(() => {

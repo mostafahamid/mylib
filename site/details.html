@@ -3,87 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
-<title>جزئیات — کتابخانهٔ من</title>
-<link rel="stylesheet" href="styles.css?v=20">
+<meta name="theme-color" content="#09111a">
+<meta name="description" content="اطلاعات کامل فیلم و سریال در کتابخانه من.">
+<title>جزئیات عنوان | کتابخانه من</title>
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="stylesheet" href="styles.css?v=31">
 </head>
-<body>
+<body class="detail-mode">
 <script>window.DETAIL_MODE = true;</script>
-
-<header class="bar">
-  <div class="wrap">
-    <div class="brand">
-      <div class="logo">▣</div>
-      <div class="brand-txt">
-        <h1>کتابخانهٔ من</h1>
-        <p id="stats" class="sub">جزئیات عنوان</p>
-      </div>
-    </div>
+<header class="bar detail-bar">
+  <div class="wrap detail-bar-inner">
+    <a class="brand" href="index.html" aria-label="بازگشت به خانه">
+      <span class="logo"><span>ML</span></span>
+      <span class="brand-txt"><h1>کتابخانهٔ من</h1><p class="sub">جزئیات و نسخه‌های تماشا</p></span>
+    </a>
+    <a class="detail-back" href="index.html"><span>→</span> بازگشت به کتابخانه</a>
   </div>
 </header>
 
-<main class="wrap">
-  <section id="featured" class="featured" hidden></section>
-  <div id="list" class="grid" hidden></div>
-  <div id="empty" class="empty" hidden></div>
-</main>
-
-<div id="sheet" class="sheet">
-  <div class="sheet-bg" data-close></div>
-  <div class="sheet-panel" role="dialog" aria-modal="true">
-    <div class="sheet-head">
-      <div id="dPoster" class="dposter"></div>
-      <div class="dinfo">
-        <h2 id="dTitle"></h2>
-        <p id="dSub" class="sub"></p>
-        <div id="dGenres" class="genres"></div>
-        <p id="dOverview" class="overview" dir="auto"></p>
-      </div>
-      <button class="x" data-close aria-label="بستن">✕</button>
-    </div>
-    <div id="player" class="player" hidden>
-      <div class="vw">
-        <video id="vid" playsinline preload="metadata"></video>
-        <div class="vcontrols" id="vcontrols">
-          <div class="vc-center">
-            <button type="button" id="vrew" class="vc-btn" aria-label="10 ثانیه عقب">⟲10</button>
-            <button type="button" id="vplay" class="vc-btn vc-play" aria-label="پخش/توقف">▶</button>
-            <button type="button" id="vfwd" class="vc-btn" aria-label="10 ثانیه جلو">10⟳</button>
+<main class="wrap detail-wrap">
+  <p id="stats" hidden></p><section id="featured" hidden></section><nav id="pagerTop" hidden></nav><div id="list" hidden></div><nav id="pagerBottom" hidden></nav><div id="empty" hidden></div>
+  <div id="sheet" class="sheet detail-sheet">
+    <div class="sheet-bg" data-close></div>
+    <article class="sheet-panel detail-panel" role="main">
+      <section class="detail-hero" id="detailHero">
+        <div class="detail-hero-glow"></div>
+        <div class="sheet-head detail-head">
+          <div class="detail-cover-frame"><div id="dPoster" class="dposter"></div></div>
+          <div class="dinfo detail-info">
+            <div class="detail-kicker"><span class="live-dot"></span> صفحهٔ اختصاصی عنوان</div>
+            <h1 id="dTitle">در حال بارگذاری…</h1>
+            <p id="dSub" class="detail-sub"></p>
+            <div id="dGenres" class="genres"></div>
           </div>
-          <div class="vc-bottom">
-            <input type="range" id="vseek" class="vseek" min="0" max="100" value="0" step="0.1" aria-label="نوار پیشرفت">
-            <div class="vc-row">
-              <span id="vtime" class="vtime">0:00 / 0:00</span>
-              <div class="vc-spacer"></div>
-              <select id="vspeed" class="vspeed" aria-label="سرعت پخش">
-                <option value="0.5">0.5×</option>
-                <option value="0.75">0.75×</option>
-                <option value="1" selected>1×</option>
-                <option value="1.25">1.25×</option>
-                <option value="1.5">1.5×</option>
-                <option value="2">2×</option>
-              </select>
-              <button type="button" id="vmute" class="vc-btn vc-small" aria-label="بی‌صدا">🔊</button>
-              <button type="button" id="vfull" class="vc-btn vc-small" aria-label="تمام‌صفحه"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
-            </div>
+          <div class="detail-actions">
+            <button id="detailPlay" class="detail-primary" type="button" disabled><span>▶</span> تماشای عنوان</button>
+            <button id="detailSave" class="detail-secondary" type="button"><span>＋</span> افزودن به ذخیره‌ها</button>
+            <button id="detailShare" class="detail-secondary" type="button"><span>↗</span> اشتراک‌گذاری</button>
           </div>
+          <div class="detail-hint" id="detailHint">نسخه‌ها و قسمت‌های موجود در ادامهٔ صفحه نمایش داده می‌شوند.</div>
         </div>
-      </div>
-      <div class="pmeta">
-        <span id="pinfo" class="pinfo"></span>
-        <button id="pnative" class="btn" type="button" hidden>پخش در برنامه</button>
-        <button id="pfull" class="btn" type="button">تمام‌صفحه</button>
-        <button id="pclose" class="btn ghost" type="button">بستن پخش</button>
-      </div>
-    </div>
-    <div id="dLinks" class="links"></div>
+      </section>
+
+      <nav class="detail-jump" aria-label="دسترسی سریع">
+        <a href="#detail-about">دربارهٔ اثر</a>
+        <a href="#detail-versions">تماشا و دریافت</a>
+        <a id="detailSeasonsLink" href="#detail-episodes" hidden>فصل‌ها و قسمت‌ها</a>
+      </nav>
+
+      <section class="detail-overview" id="detail-about">
+        <div class="detail-section-title"><span>01</span><div><h2>دربارهٔ اثر</h2><p>خلاصه و اطلاعات کلی</p></div></div>
+        <p id="dOverview" class="overview" dir="auto" hidden></p>
+      </section>
+
+      <section class="detail-versions" id="detail-versions">
+        <div class="detail-section-title"><span>02</span><div><h2>تماشا و دریافت</h2><p>کیفیت، زبان و نسخهٔ موردنظرت را انتخاب کن</p></div></div>
+        <div id="player" class="player" hidden>
+          <div class="vw"><video id="vid" playsinline preload="metadata"></video><div class="vcontrols" id="vcontrols">
+            <div class="vc-center"><button type="button" id="vrew" class="vc-btn" aria-label="۱۰ ثانیه عقب">⟲10</button><button type="button" id="vplay" class="vc-btn vc-play" aria-label="پخش یا توقف">▶</button><button type="button" id="vfwd" class="vc-btn" aria-label="۱۰ ثانیه جلو">10⟳</button></div>
+            <div class="vc-bottom"><input type="range" id="vseek" class="vseek" min="0" max="100" value="0" step="0.1" aria-label="نوار پیشرفت"><div class="vc-row"><span id="vtime" class="vtime">0:00 / 0:00</span><div class="vc-spacer"></div><select id="vspeed" class="vspeed" aria-label="سرعت پخش"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select><button type="button" id="vmute" class="vc-btn vc-small" aria-label="بی‌صدا">🔊</button><button type="button" id="vfull" class="vc-btn vc-small" aria-label="تمام‌صفحه">⛶</button></div></div>
+          </div></div>
+          <div class="pmeta"><span id="pinfo" class="pinfo"></span><button id="pnative" class="btn" type="button" hidden>پخش در برنامه</button><button id="pfull" class="btn" type="button">تمام‌صفحه</button><button id="pclose" class="btn ghost" type="button">بستن پخش</button></div>
+        </div>
+        <div id="detail-episodes" class="detail-episodes-anchor"><div id="dLinks" class="links"><div class="ld">در حال دریافت اطلاعات…</div></div></div>
+      </section>
+    </article>
   </div>
-</div>
-
+  <footer class="foot site-foot detail-foot"><span class="foot-brand">کتابخانهٔ من</span><span>جزئیات، نسخه‌ها و قسمت‌های موجود برای این عنوان</span><a href="index.html">بازگشت به آرشیو</a></footer>
+</main>
 <div id="toast" class="toast" hidden></div>
-
 <script src="data-index.js"></script>
 <script src="lib.js?v=2"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>
