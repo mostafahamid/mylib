@@ -131,11 +131,14 @@ function subType(l) {
   if (HARD_RE.test(s)) return "hard";
   if (SOFT_RE.test(s)) return "soft";
   if (NOSUB_RE.test(s)) return "nosub";
+  // the post itself is a hardsub release (tag from refresh_f2mland.js)
+  if (l.h) return "hard";
   return "";
 }
 
 function isDub(l) {
-  return DUB_RE.test(l.q + " " + l.l + " " + l.u);
+  // l.d: the whole post is a dubbed release (tag from refresh_f2mland.js)
+  return l.d === 1 || DUB_RE.test(l.q + " " + l.l + " " + l.u);
 }
 
 // season + episode out of "S01E02", "?season=2&episode=5" or the label "قسمت 3"
@@ -216,6 +219,8 @@ function curate(rawLinks) {
     if (main.length >= MAX_MAIN) break;
     if (!main.includes(l)) main.push(l);
   }
+  // a dubbed-only post: keep a playable default, the dub list stays as is
+  if (!main.length && dubLinks.length) main.push(dubLinks[0]);
 
   const dub = [];
   const dubRanks = new Set();
@@ -263,9 +268,11 @@ for (const x of f2m) {
   if (!c.title) continue;
   let type = c.type;
   if (type === "other" && /\/series\//.test(x.url)) type = "series";
+  // dub / hsub are title-level tags from the source (refresh_f2mland.js)
+  const tag = { d: x.dub ? 1 : 0, h: x.hsub ? 1 : 0 };
   const links = (x.downloads || [])
     .filter((d) => d && d.url)
-    .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0 }));
+    .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
   push(c.title, type, links);
 }
 
@@ -424,7 +431,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
         }
       }
     } else {
-      for (const l of shown) f |= flags(qLabel(l) + " " + l.u);
+      for (const l of shown) f |= flags(qLabel(l) + " " + l.u + (isDub(l) ? " dubbed" : ""));
     }
     totalLinks += shown.length;
     index.push([
