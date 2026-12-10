@@ -20,7 +20,7 @@ import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
 
-    private static final String SITE_URL = "https://mylib-site.pages.dev/";
+    private static final String SITE_URL = "https://mylib-site.pages.dev/app.html";
     private static final String SITE_HOST = "mylib-site.pages.dev";
 
     private WebView web;
@@ -187,6 +187,29 @@ public class MainActivity extends Activity {
     public class JsBridge {
         @JavascriptInterface
         public void playVideo(String url) {
+            // Prefer an external player (VLC etc.) so embedded subtitles work.
+            Uri uri = Uri.parse(url);
+            Intent vlc = new Intent(Intent.ACTION_VIEW);
+            vlc.setPackage("org.videolan.vlc");
+            vlc.setDataAndType(uri, "video/*");
+            vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(vlc);
+                return;
+            } catch (ActivityNotFoundException ignored) {
+            } catch (Exception ignored) {
+            }
+            Intent any = new Intent(Intent.ACTION_VIEW, uri);
+            any.setDataAndType(uri, "video/*");
+            any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                if (getPackageManager().resolveActivity(any, 0) != null) {
+                    startActivity(any);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            // Fallback to the built-in player.
             Intent i = new Intent(MainActivity.this, PlayerActivity.class);
             i.putExtra("url", url);
             startActivity(i);

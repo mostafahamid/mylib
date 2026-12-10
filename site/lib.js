@@ -1,0 +1,96 @@
+// Shared helpers for index/app pages (app.js) and the mobile app UI (app-ui.js).
+// One copy only: both pages load this file before their own script.
+(() => {
+  "use strict";
+  const LIB = (window.LIB = window.LIB || {});
+  const META = window.LIB_META || {};
+
+  LIB.TYPES = META.types || ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
+
+  LIB.fa = (n, d) => Number(n).toLocaleString("fa-IR", d ? { minimumFractionDigits: d, maximumFractionDigits: d } : undefined);
+
+  LIB.esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  LIB.POSTER = "https://wsrv.nl/?url=image.tmdb.org/t/p/w342";
+  LIB.POSTER_DIRECT = "https://image.tmdb.org/t/p/w342";
+  LIB.BACKDROP = "https://wsrv.nl/?url=image.tmdb.org/t/p/w1280";
+  LIB.BACKDROP_DIRECT = "https://image.tmdb.org/t/p/w1280";
+
+  // tmdb blocks some networks, so the resize proxy comes first
+  LIB.posterUrl = (p, w) => (p ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w" + (w || 342) + p + "&w=" + (w || 342) + "&output=webp" : "");
+  LIB.posterDirect = (p, w) => (p ? "https://image.tmdb.org/t/p/w" + (w || 342) + p : "");
+
+  LIB.norm = function (s) {
+    return String(s)
+      .toLowerCase()
+      .replace(/[يى]/g, "ی")
+      .replace(/ك/g, "ک")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ؤ/g, "و")
+      .replace(/ئ/g, "ی")
+      .replace(/[‌\u200e\u200f\u064b-\u065f\u0670]/g, " ")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
+  // search text for one index row: title + persian title
+  LIB.normRow = (row) => LIB.norm(row[0]) + (row[1] ? " " + row[1] : "");
+
+  LIB.isPlayable = (u) => /\.(mp4|mkv|webm|m4v|mov|ts|m3u8)(\?|$)/i.test(String(u));
+
+  // Keep dubbed and subtitled versions apart. `rec.dub` holds the dubbed
+  // links, so the arrays are compared by identity.
+  LIB.splitPlay = function (links, dubLinks) {
+    const dubSet = new Set(dubLinks || []);
+    const p = links.filter((l) => LIB.isPlayable(l[0]));
+    const isSub = (l) => l[2] === "soft" || l[2] === "hard";
+    const isDub = (l) => dubSet.has(l) || !!l[3];
+    return {
+      dub: p.filter(isDub),
+      sub: p.filter((l) => !isDub(l) && isSub(l)),
+      other: p.filter((l) => !isDub(l) && !isSub(l)),
+    };
+  };
+
+  LIB.SUB_LABEL = { soft: "softsub", hard: "hardsub", nosub: "بدون زیرنویس" };
+
+  LIB.watchUrl = function (url, title, i, fromApp) {
+    let h = "watch.html?u=" + encodeURIComponent(url) + "&title=" + encodeURIComponent(title || "");
+    if (i != null && i !== "") h += "&i=" + encodeURIComponent(i);
+    if (fromApp) h += "&from=app";
+    return h;
+  };
+
+  // shards are plain scripts: shards-N.js calls window.LIB_SHARD
+  const shards = (LIB.shards = {});
+  window.LIB_SHARD = (n, data) => { shards[n] = data; };
+  LIB.loadShard = function (n) {
+    if (shards[n]) return Promise.resolve(shards[n]);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "shards-" + n + ".js";
+      s.onload = () => (shards[n] ? resolve(shards[n]) : reject(new Error("empty shard")));
+      s.onerror = () => reject(new Error("shard " + n));
+      document.head.appendChild(s);
+    });
+  };
+
+  LIB.copyText = function (text) {
+    const legacy = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(legacy);
+    }
+    legacy();
+    return Promise.resolve();
+  };
+})();

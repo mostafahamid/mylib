@@ -261,43 +261,103 @@ select {
 
 /* ---------- player ---------- */
 .player {
+  position: relative;
+  z-index: 1;
   margin: 12px 0 0;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #0a0d11;
+  overflow: hidden;
+  flex: 0 0 auto;
+  min-height: 320px;
+}
+.player.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 9999;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #000;
   overflow: hidden;
 }
 .player[hidden] { display: none; }
 .player video {
   display: block;
   width: 100%;
-  max-height: 46vh;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  max-height: 70vh;
   background: #000;
+  object-fit: contain;
+}
+.player.is-fullscreen video {
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  aspect-ratio: auto;
+  object-fit: contain;
 }
 .vw {
   position: relative;
+  z-index: 1;
   background: #000;
+  min-height: 260px;
+  overflow: hidden;
+}
+.player.is-fullscreen .vw {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.player.is-fullscreen .vcontrols {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
 }
 .vcontrols {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 10px;
+  display: block;
+  padding: 10px 12px 14px;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
   background: linear-gradient(to top, rgba(0,0,0,.72) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 62%, rgba(0,0,0,.55) 100%);
   opacity: 1;
   transition: opacity .25s ease;
   pointer-events: auto;
+  box-sizing: border-box;
+  overflow: visible;
+  z-index: 5;
 }
-.vcontrols.hidden { opacity: 0; pointer-events: none; }
 .vc-center {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 18px;
-  margin: auto;
 }
+.vc-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 0 0;
+}
+.vcontrols.hidden { opacity: 0; pointer-events: none; }
+
 .vc-btn {
   background: rgba(255,255,255,.12);
   border: 1px solid rgba(255,255,255,.22);
@@ -315,13 +375,51 @@ select {
 }
 .vc-btn:hover { background: rgba(255,255,255,.22); }
 .vc-play { width: 58px; height: 58px; font-size: 22px; }
-.vc-small { width: 40px; height: 40px; font-size: 14px; }
-.vc-bottom { display: flex; flex-direction: column; gap: 6px; }
+.vc-small { width: 44px; height: 44px; font-size: 15px; background: rgba(255,255,255,.22); }
+#vfull { background: var(--accent, #ffb020); color: #14160f; border-color: var(--accent, #ffb020); font-weight: 700; }
+#vfull:hover { filter: brightness(1.1); }
 .vseek {
   width: 100%;
-  accent-color: var(--accent, #2979ff);
+  height: 6px;
+  accent-color: var(--accent, #ffb020);
   cursor: pointer;
   direction: ltr;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255,255,255,.22);
+  border-radius: 3px;
+  outline: none;
+}
+.vseek::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.22);
+}
+.vseek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--accent, #ffb020);
+  border: 2px solid #fff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4);
+}
+.vseek::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.22);
+}
+.vseek::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent, #ffb020);
+  border: 2px solid #fff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4);
 }
 .vc-row {
   display: flex;
@@ -341,36 +439,62 @@ select {
   padding: 4px 6px;
   font-size: 12px;
 }
-.player:fullscreen, .player:-webkit-full-screen { max-height: none; }
-.player:fullscreen video, .player:-webkit-full-screen video { max-height: 100vh; height: 100vh; }
-.player.is-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  margin: 0;
-  border-radius: 0;
-  max-height: none;
+.player.is-fullscreen .pmeta { display: none; }
+
+/* ---------- watch page ---------- */
+.watch-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--line);
+}
+.watch-title {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watch-player {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #000;
 }
-.player.is-fullscreen video {
-  max-height: none;
-  height: 100vh;
+.watch-player .player {
   flex: 1 1 auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
 }
-.player.is-fullscreen .vcontrols { padding: 18px; }
-.player:fullscreen .vcontrols, .player:-webkit-full-screen .vcontrols { padding: 18px; }
+.watch-player .vw {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.watch-player .player video {
+  height: 100%;
+  max-height: 100%;
+  aspect-ratio: auto;
+}
 .pmeta {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-top: 1px solid var(--line);
+  flex-wrap: wrap;
 }
+#pfull { background: var(--accent, #ffb020); color: #14160f; border-color: var(--accent, #ffb020); font-weight: 700; }
+#pfull:hover { filter: brightness(1.1); }
 .pinfo { font-size: 11.5px; color: var(--muted); flex: 1; }
 
-.qbtn.play { color: #9ad7ff; border-color: #2c4257; }
+.qbtn.play { background: linear-gradient(140deg, var(--accent, #ffb020), var(--accent2, #ff6b35)); color: #14160f; border-color: transparent; font-weight: 700; }
+.qbtn.play:hover { filter: brightness(1.08); }
 .note {
   font-size: 12px;
   line-height: 1.9;
@@ -405,7 +529,7 @@ select {
   border-radius: 18px 18px 0 0;
   padding: 16px 16px 0;
   animation: up .18s ease-out;
-  overflow: hidden;
+  overflow: visible;
 }
 @media (min-width: 760px) {
   .sheet { align-items: center; }
@@ -874,6 +998,30 @@ body.detail-mode { overflow: auto; }
 body.detail-mode .sheet { position: static; inset: auto; display: block; align-items: stretch; justify-content: stretch; background: none; }
 body.detail-mode .sheet-bg { display: none; }
 body.detail-mode .sheet-panel { width: min(960px, 100%); max-width: 960px; margin: 18px auto 40px; border-radius: 18px; max-height: none; }
+body.watch-mode { display: flex; flex-direction: column; min-height: 100dvh; overflow: hidden; background: #000; }
+
+/* ---------- watch player (ported from Z Code) ---------- */
+body.watch-mode .player { position: fixed; inset: 0; z-index: 160; background: #000; display: none; flex-direction: column; }
+body.watch-mode .player.on { display: flex; }
+body.watch-mode .player .scr { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+body.watch-mode .player video { width: 100%; height: 100%; max-height: 100%; background: #000; object-fit: contain; }
+body.watch-mode .pui { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 16px; transition: opacity .2s; }
+body.watch-mode .pui.hid { opacity: 0; }
+body.watch-mode .ptop,
+body.watch-mode .pbot { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: rgba(15, 15, 15, .82); backdrop-filter: blur(12px); border: 1px solid #333; border-radius: 14px; padding: 8px 12px; }
+body.watch-mode .ptop .ti { flex: 1; font-size: 13.5px; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.watch-mode .pbot { flex-wrap: wrap; }
+body.watch-mode .pbig { width: 38px; height: 38px; border-radius: 99px; background: var(--accent, #ffb020); color: #090909; font-weight: 800; display: grid; place-items: center; border: 0; cursor: pointer; }
+body.watch-mode .pseek { flex: 1; min-width: 140px; accent-color: var(--accent, #ffb020); }
+body.watch-mode .pvolr { width: 76px; accent-color: var(--accent, #ffb020); }
+body.watch-mode .ptime { font-size: 11.5px; color: #ddd; direction: ltr; }
+body.watch-mode .pchip,
+body.watch-mode .icbtn,
+body.watch-mode .pmute { height: 30px; padding: 0 8px; border-radius: 8px; background: #1a1f27; border: 1px solid #333; color: #fff; font-size: 12px; cursor: pointer; }
+body.watch-mode .pmute { width: 34px; }
+body.watch-mode .pvol { display: flex; align-items: center; gap: 6px; }
+body.watch-mode .pmsg { pointer-events: auto; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 176, 32, .12); border: 1px solid rgba(255, 176, 32, .35); color: #fff; font-size: 12.5px; display: none; }
+body.watch-mode .pmsg.on { display: block; }
 
 
 @media (max-width: 520px) {
@@ -882,3 +1030,62 @@ body.detail-mode .sheet-panel { width: min(960px, 100%); max-width: 960px; margi
   .dposter { width: 78px; }
   .sheet-head h2 { font-size: 14.5px; }
 }
+
+/* ---------- mobile player fixes ---------- */
+@media (max-width: 760px) {
+  .player { min-height: 260px; }
+  .player video { min-height: 260px; }
+  .vw { min-height: 260px; }
+  .vc-center { gap: 12px; }
+  .vc-btn { width: 40px; height: 40px; font-size: 14px; }
+  .vc-play { width: 52px; height: 52px; font-size: 20px; }
+  .vc-small { width: 40px; height: 40px; }
+  .vcontrols { padding: 8px 10px 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .vc-bottom { gap: 8px; }
+  .vc-row { gap: 6px; font-size: 11.5px; }
+  .vseek { height: 8px; }
+  .vseek::-webkit-slider-runnable-track { height: 8px; }
+  .vseek::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -7px; }
+  .vseek::-moz-range-track { height: 8px; }
+  .vseek::-moz-range-thumb { width: 22px; height: 22px; }
+  #vfull { width: 44px; height: 44px; }
+}
+@media (max-width: 520px) {
+  .vc-center { gap: 10px; }
+  .vc-btn { width: 36px; height: 36px; font-size: 13px; }
+  .vc-play { width: 46px; height: 46px; font-size: 18px; }
+  .vc-small { width: 36px; height: 36px; }
+  .vcontrols { padding: 6px 8px 20px; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .vseek::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -8px; }
+  .vseek::-moz-range-thumb { width: 24px; height: 24px; }
+}
+
+/* ---------- watch player gestures ---------- */
+body.watch-mode .scr video { transition: transform .18s ease; transform-origin: center center; will-change: transform; }
+body.watch-mode .scr movi-player { position: relative; z-index: 1; }
+body.watch-mode .gdim { position: absolute; inset: 0; z-index: 2; background: #000; opacity: 0; pointer-events: none; transition: opacity .1s linear; }
+body.watch-mode .hud {
+  position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 20px; border-radius: 16px; background: rgba(0, 0, 0, .74);
+  color: #fff; font-size: 15px; font-weight: 700; text-align: center; min-width: 108px;
+  opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+body.watch-mode .hud.on { opacity: 1; }
+body.watch-mode .hud b { font-size: 22px; font-weight: 400; }
+body.watch-mode .pui { z-index: 6; }
+body.watch-mode .pui.hid { pointer-events: none; }
+body.watch-mode .pui.hid .ptop,
+body.watch-mode .pui.hid .pbot { pointer-events: none; }
+
+/* ---------- dubbed / subtitled play groups ---------- */
+.play-grp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.play-grp-h { font-size: 11px; font-weight: 700; color: var(--muted); background: #121821; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
+.play-grp.dub .play-grp-h { color: #14160f; background: var(--accent, #ffb020); border-color: transparent; }
+.play-grp.sub .play-grp-h { color: #9fd7ff; background: rgba(60, 150, 255, .14); border-color: rgba(60, 150, 255, .4); }
+.play-grp .ep-q { margin: 0; }
+
+/* mkv: our own control bar stays hidden, the title bar stays usable */
+body.watch-mode #player.mkv .pbot,
+body.watch-mode #player.mkv .pmsg { display: none; }
+body.watch-mode #player.mkv .pui { justify-content: flex-start; }

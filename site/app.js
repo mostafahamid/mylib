@@ -4,14 +4,15 @@
   const DETAIL_MODE = !!window.DETAIL_MODE;
   const IDX = window.LIB_INDEX || [];
   const META = window.LIB_META || { titles: 0, links: 0 };
-  const TYPES = META.types || ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
-  const POSTER = "https://wsrv.nl/?url=image.tmdb.org/t/p/w342";
-  const POSTER_DIRECT = "https://image.tmdb.org/t/p/w342";
-  const BACKDROP = "https://wsrv.nl/?url=image.tmdb.org/t/p/w1280";
-  const BACKDROP_DIRECT = "https://image.tmdb.org/t/p/w1280";
+  const LIB = window.LIB;
+  const TYPES = LIB.TYPES;
+  const POSTER = LIB.POSTER;
+  const POSTER_DIRECT = LIB.POSTER_DIRECT;
+  const BACKDROP = LIB.BACKDROP;
+  const BACKDROP_DIRECT = LIB.BACKDROP_DIRECT;
   const PAGE_SIZE = 50;
 
-  const fa = (n, d) => Number(n).toLocaleString("fa-IR", d ? { minimumFractionDigits: d, maximumFractionDigits: d } : undefined);
+  const fa = LIB.fa;
   const $ = (s) => document.querySelector(s);
 
   const list = $("#list");
@@ -23,20 +24,8 @@
   const featuredBox = $("#featured");
   const FEATURED = window.LIB_FEATURED || [];
 
-  // ---------- search normalization ----------
-  function norm(s) {
-    return String(s)
-      .toLowerCase()
-      .replace(/[يى]/g, "ی")
-      .replace(/ك/g, "ک")
-      .replace(/[أإآ]/g, "ا")
-      .replace(/ؤ/g, "و")
-      .replace(/ئ/g, "ی")
-      .replace(/[‌\u200e\u200f\u064b-\u065f\u0670]/g, " ")
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
+  // ---------- search normalization (shared, see lib.js) ----------
+  const norm = LIB.norm;
 
   const NORM = new Array(IDX.length);
   for (let i = 0; i < IDX.length; i++) {
@@ -345,39 +334,11 @@
     qfSelect.addEventListener("change", (e) => { state.qf = Number(e.target.value); apply(); });
   }
 
-  // ---------- shards ----------
-  const shards = {};
-  window.LIB_SHARD = (n, data) => { shards[n] = data; };
+  // ---------- shards (shared loader in lib.js) ----------
+  const loadShard = LIB.loadShard;
 
-  function loadShard(n) {
-    if (shards[n]) return Promise.resolve(shards[n]);
-    return new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = `shards-${n}.js`;
-      s.onload = () => (shards[n] ? resolve(shards[n]) : reject(new Error("empty shard")));
-      s.onerror = () => reject(new Error("shard " + n));
-      document.head.appendChild(s);
-    });
-  }
-
-  // ---------- clipboard ----------
-  function legacyCopy(text) {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand("copy"); } catch (_) {}
-    document.body.removeChild(ta);
-  }
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
-    }
-    legacyCopy(text);
-    return Promise.resolve();
-  }
+  // ---------- clipboard (shared in lib.js) ----------
+  const copyText = LIB.copyText;
 
   let toastTimer = 0;
   function toast(msg) {
@@ -398,9 +359,12 @@
   let current = null;
 
   // ---------- in-page player ----------
-  const isPlayable = (u) => /\.(mp4|mkv|webm|m4v|mov|ts|m3u8)(\?|$)/i.test(String(u));
+  const isPlayable = LIB.isPlayable;
   const hasNative = () => !!(window.Android && typeof window.Android.playVideo === "function");
-  const playNative = (u) => { if (hasNative()) window.Android.playVideo(String(u)); };
+  const playNative = (u) => {
+    try { if (vid) vid.pause(); } catch (_) {}
+    if (hasNative()) window.Android.playVideo(String(u));
+  };
 
   // build a link that tries to open the video in VLC
   function vlcHref(url) {
@@ -443,7 +407,7 @@
     vid.src = playQueue[playIndex];
     vid.load();
     const pn = document.getElementById("pnative");
-    if (pn) { pn.hidden = !hasNative(); if (hasNative()) pn.onclick = () => { if (window.Android && typeof window.Android.playVideo === "function") window.Android.playVideo(String(playQueue[playIndex])); }; }
+    if (pn) { pn.hidden = !hasNative(); if (hasNative()) pn.onclick = () => playNative(playQueue[playIndex]); }
     vspeed.value = "1";
     vid.playbackRate = 1;
     vid.muted = false;
@@ -496,44 +460,52 @@
   }
   function toggleMute() { vid.muted = !vid.muted; vmute.textContent = vid.muted ? "🔇" : "🔊"; }
   function isFs() {
-    return hasNative()
-      ? playerBox.classList.contains("is-fullscreen")
-      : !!(document.fullscreenElement || document.webkitFullscreenElement);
+    return playerBox.classList.contains("is-fullscreen");
   }
   function updateFullIcon() {
     vfull.innerHTML = isFs() ? ICON_COLLAPSE : ICON_EXPAND;
   }
+  function updatePfullLabel() {
+    const pfull = document.getElementById("pfull");
+    if (pfull) pfull.textContent = isFs() ? "خروج تمام‌صفحه" : "تمام‌صفحه";
+  }
   function enterPlayerFullscreen() {
     playerBox.classList.add("is-fullscreen");
-    if (hasNative() && window.Android && typeof window.Android.setFullscreen === "function") window.Android.setFullscreen(true);
+    if (hasNative() && window.Android && typeof window.Android.setFullscreen === "function") {
+      window.Android.setFullscreen(true);
+    } else {
+      const req = playerBox.requestFullscreen || playerBox.webkitRequestFullscreen;
+      if (req) req.call(playerBox).catch(() => {});
+    }
     updateFullIcon();
+    updatePfullLabel();
+    showControls();
   }
   function exitPlayerFullscreen() {
     playerBox.classList.remove("is-fullscreen");
-    if (hasNative() && window.Android && typeof window.Android.setFullscreen === "function") window.Android.setFullscreen(false);
+    if (hasNative() && window.Android && typeof window.Android.setFullscreen === "function") {
+      window.Android.setFullscreen(false);
+    } else {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if ((document.fullscreenElement || document.webkitFullscreenElement) && ex) ex.call(document);
+    }
     updateFullIcon();
+    updatePfullLabel();
+    showControls(false);
   }
   window.enterPlayerFullscreen = enterPlayerFullscreen;
   window.exitPlayerFullscreen = exitPlayerFullscreen;
   function toggleFull() {
-    if (hasNative()) {
-      if (playerBox.classList.contains("is-fullscreen")) exitPlayerFullscreen();
-      else enterPlayerFullscreen();
-      return;
-    }
-    const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    if (fs) { (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document); }
-    else {
-      const req = playerBox.requestFullscreen || playerBox.webkitRequestFullscreen;
-      if (req) req.call(playerBox).catch(() => { if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen(); });
-      else if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen();
-    }
+    if (playerBox.classList.contains("is-fullscreen")) exitPlayerFullscreen();
+    else enterPlayerFullscreen();
   }
-  function onFullscreenChange() { updateFullIcon(); }
   function showControls(autoHide = true) {
     vcontrols.classList.remove("hidden");
     clearTimeout(hideTimer);
-    if (autoHide && !vid.paused) hideTimer = setTimeout(() => vcontrols.classList.add("hidden"), 3000);
+    if (autoHide && !vid.paused) {
+      const delay = isFs() ? 4000 : 3000;
+      hideTimer = setTimeout(() => vcontrols.classList.add("hidden"), delay);
+    }
   }
   vplay.addEventListener("click", togglePlay);
   vrew.addEventListener("click", () => seekBy(-10));
@@ -541,16 +513,28 @@
   vseek.addEventListener("input", () => { if (vid.duration) vid.currentTime = Number(vseek.value) / 100 * vid.duration; });
   vspeed.addEventListener("change", () => { vid.playbackRate = Number(vspeed.value) || 1; });
   vmute.addEventListener("click", toggleMute);
+  function onFullscreenChange() {
+    const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!hasNative()) {
+      if (fs) playerBox.classList.add("is-fullscreen");
+      else playerBox.classList.remove("is-fullscreen");
+    }
+    updateFullIcon();
+    updatePfullLabel();
+    if (fs) showControls();
+    else showControls(false);
+  }
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
   vfull.addEventListener("click", toggleFull);
   vid.addEventListener("timeupdate", sync);
   vid.addEventListener("loadedmetadata", sync);
   vid.addEventListener("durationchange", sync);
   vid.addEventListener("play", () => { sync(); showControls(); });
   vid.addEventListener("pause", () => { sync(); showControls(false); });
-  document.addEventListener("fullscreenchange", onFullscreenChange);
-  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
   playerBox.addEventListener("mousemove", () => showControls());
   playerBox.addEventListener("touchstart", () => showControls(), { passive: true });
+  playerBox.addEventListener("dblclick", (e) => { e.preventDefault(); toggleFull(); });
   playerBox.addEventListener("keydown", (e) => {
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.code === "ArrowRight") { e.preventDefault(); seekBy(10); }
@@ -560,7 +544,7 @@
 
       $("#pclose").addEventListener("click", stopPlayer);
     const pfull = $("#pfull");
-    if (pfull) pfull.addEventListener("click", () => { toggleFull(); if (pfull) pfull.textContent = isFs() ? "خروج تمام‌صفحه" : "تمام‌صفحه"; });
+    if (pfull) pfull.addEventListener("click", () => { toggleFull(); updatePfullLabel(); });
   vid.addEventListener("error", () => {
     if (!vid.getAttribute("src")) return;
     // try the next quality before giving up
@@ -571,7 +555,7 @@
     }
     const src = vid.src || playQueue[playIndex] || "";
     pinfo.textContent = "پخش در مرورگر نشد. اگر VPN روشن است خاموشش کن؛ سرور فیلم درخواست‌های VPN را رد می‌کند.";
-    if (hasNative() && src) { try { window.Android.playVideo(String(src)); } catch (e) {} }
+    if (hasNative() && src) { try { playNative(src); } catch (e) {} }
     // guide to VLC
     const meta = playerBox.querySelector(".pmeta");
     const old = meta.querySelector(".vlc-guide");
@@ -630,7 +614,22 @@
     return box;
   }
 
-  function playSection(links) {
+  // dubbed versions and subtitled versions are kept apart so the user can
+  // pick the right one for online playback.
+  const splitPlay = LIB.splitPlay;
+
+  function playGroup(label, links, cls) {
+    const g = document.createElement("div");
+    g.className = "play-grp" + (cls ? " " + cls : "");
+    const h = document.createElement("span");
+    h.className = "play-grp-h";
+    h.textContent = label;
+    g.appendChild(h);
+    g.appendChild(makePlayButtons(links));
+    return g;
+  }
+
+  function playSection(links, dubLinks) {
     const frag = document.createDocumentFragment();
     frag.appendChild(section("پخش آنلاین"));
     const playable = links.filter((l) => isPlayable(l[0]));
@@ -664,7 +663,10 @@
       }
       return frag;
     }
-    frag.appendChild(makePlayButtons(playable));
+    const g = splitPlay(links, dubLinks);
+    if (g.dub.length) frag.appendChild(playGroup("دوبله", g.dub, "dub"));
+    if (g.sub.length) frag.appendChild(playGroup("زیرنویس‌دار", g.sub, "sub"));
+    if (g.other.length) frag.appendChild(playGroup("سایر", g.other, ""));
     return frag;
   }
 
@@ -781,7 +783,10 @@
 
         const playableEp = links.filter((l) => isPlayable(l[0]));
         if (playableEp.length) {
-          row.appendChild(makePlayButtons(playableEp));
+          const g = splitPlay(links);
+          if (g.dub.length) row.appendChild(playGroup("دوبله", g.dub, "dub"));
+          if (g.sub.length) row.appendChild(playGroup("زیرنویس‌دار", g.sub, "sub"));
+          if (g.other.length) row.appendChild(playGroup("سایر", g.other, ""));
         } else if (hasNative() && links.length) {
           const nb = document.createElement("button");
           nb.type = "button";
@@ -931,7 +936,7 @@
     }
 
     const frag = document.createDocumentFragment();
-    frag.appendChild(playSection([...main, ...dub, ...(alt ? [alt] : [])]));
+    frag.appendChild(playSection([...main, ...dub, ...(alt ? [alt] : [])], dub));
     if (main.length) {
       frag.appendChild(section("دانلود"));
       for (const l of main) frag.appendChild(linkRow(l));
@@ -971,8 +976,15 @@
   dLinks.addEventListener("click", (e) => {
     const play = e.target.closest("button.play");
     if (play) {
-      const q = Number(play.dataset.q);
-      playInPage(queues[q] || [play.dataset.play], Number(play.dataset.i || 0), play.dataset.label);
+      const url = play.dataset.play || "";
+      const label = play.dataset.label || "";
+      const i = (typeof current !== "undefined" && current && current.i != null)
+        ? current.i
+        : new URLSearchParams(location.search).get("i");
+      let href = "watch.html?u=" + encodeURIComponent(url) + "&title=" + encodeURIComponent(label);
+      if (i != null && i !== "") href += "&i=" + encodeURIComponent(i);
+      if (hasNative()) location.href = href;
+      else window.open(href, "_blank", "noopener");
       return;
     }
     const qcp = e.target.closest("button.qcp");
