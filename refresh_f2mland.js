@@ -4,7 +4,7 @@
 // Runs before build_site.js; a failure never stops the update pipeline.
 
 const fs = require('fs');
-const { fetchText, extractTitle, extractDownloads } = require('./f2mland_lib.js');
+const { fetchText, extractTitle, extractDownloads, loadDeadSet } = require('./f2mland_lib.js');
 
 const BASE = 'https://www.f2mland.top';
 const OUT_JSON = 'f2mland_links.json';
@@ -139,6 +139,13 @@ async function main() {
   }
   let entries = JSON.parse(fs.readFileSync(OUT_JSON, 'utf8'));
   const listing = await loadListing();
+  const dead = loadDeadSet();
+  if (dead.size) {
+    for (const [key, item] of listing) {
+      const u = item.url && item.url.startsWith('http') ? item.url : BASE + (item.url || '');
+      if (dead.has(u)) listing.delete(key);
+    }
+  }
   if (!listing.size) {
     console.log('listing empty, keep data as is');
     return;

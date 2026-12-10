@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { sleep, fetchText, extractTitle, extractDownloads } = require('./f2mland_lib.js');
+const { sleep, fetchText, extractTitle, extractDownloads, loadDeadSet } = require('./f2mland_lib.js');
 
 const BASE = 'https://www.f2mland.top';
 const OUT_JSON = 'f2mland_links.json';
@@ -52,7 +52,13 @@ async function main() {
       console.error('sitemap fail', sm, e.message);
     }
   }
+  const dead = loadDeadSet();
   urls = [...new Set(urls)].filter(u => /f2mland\.top\/\d+\//.test(u) || /f2mland\.top\/series\//.test(u));
+  if (dead.size) {
+    const before = urls.length;
+    urls = urls.filter(u => !dead.has(u));
+    console.log('Skipped known dead pages:', before - urls.length);
+  }
   if (process.env.LIMIT) urls = urls.slice(0, Number(process.env.LIMIT));
   console.log('Total content URLs:', urls.length);
 
@@ -83,6 +89,8 @@ async function main() {
     clearInterval(timer);
     for (const r of results) {
       if (r.error) continue;
+      // A page that returns no download links (captcha or empty post) stays out of the library.
+      if (!r.downloads.length) continue;
       allResults.push(r);
       done.add(r.url);
     }

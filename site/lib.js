@@ -16,9 +16,14 @@
   LIB.BACKDROP = "https://wsrv.nl/?url=image.tmdb.org/t/p/w1280";
   LIB.BACKDROP_DIRECT = "https://image.tmdb.org/t/p/w1280";
 
+  // A poster is either a TMDB path ("/abc.jpg") or a full URL from another
+  // source (the source site's own cover), so full URLs are used as they are.
+  const fullUrl = (p) => /^https?:\/\//i.test(String(p || ""));
+
   // tmdb blocks some networks, so the resize proxy comes first
-  LIB.posterUrl = (p, w) => (p ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w" + (w || 342) + p + "&w=" + (w || 342) + "&output=webp" : "");
-  LIB.posterDirect = (p, w) => (p ? "https://image.tmdb.org/t/p/w" + (w || 342) + p : "");
+  LIB.posterUrl = (p, w) =>
+    !p ? "" : fullUrl(p) ? p : "https://wsrv.nl/?url=image.tmdb.org/t/p/w" + (w || 342) + p + "&w=" + (w || 342) + "&output=webp";
+  LIB.posterDirect = (p, w) => (!p ? "" : fullUrl(p) ? p : "https://image.tmdb.org/t/p/w" + (w || 342) + p);
 
   LIB.norm = function (s) {
     return String(s)

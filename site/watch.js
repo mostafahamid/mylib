@@ -95,6 +95,15 @@
     const time = $("#pTime");
     if (time) time.textContent = faT(cur) + " / " + faT(dur);
   }
+  function playerErrorText(v) {
+    const code = v && v.error ? v.error.code : 0;
+    if (code === 1) return "پخش ویدیو متوقف شد.";
+    if (code === 2) return "خطای شبکه یا دسترسی به فایل ویدیو رخ داد.";
+    if (code === 3) return "کدک یا فرمت تصویر/صوت این فایل توسط مرورگر قابل رمزگشایی نیست.";
+    if (code === 4) return "فرمت این فایل در مرورگر پشتیبانی نمی‌شود.";
+    return "مرورگر این فایل را پخش نکرد.";
+  }
+
   function bindVideo(v) {
     v.addEventListener("loadedmetadata", () => { const s = $("#pSeek"); if (s && v.duration && isFinite(v.duration)) s.max = 100; tickT(); });
     v.addEventListener("timeupdate", tickT);
@@ -106,7 +115,11 @@
     v.addEventListener("error", () => {
       const t = $("#pTime");
       if (t) t.textContent = "پخش نشد";
-      showMsg("مرورگر این فایل را پخش نکرد. لینک را در VLC یا پلیر دیگری باز کن، یا از دکمهٔ «پخش در برنامه» استفاده کن.");
+      const reason = playerErrorText(v);
+      const extra = hasNative()
+        ? ' از دکمهٔ «پخش در برنامه» استفاده کن یا لینک را در VLC باز کن.'
+        : ' لینک را در VLC یا یک پلیر دیگر باز کن.';
+      showMsg(reason + extra);
     });
   }
   function showMsg(html) {
@@ -125,66 +138,90 @@
   function isMkv(src) { return /\.mkv(\?|$)/i.test(String(src || "")); }
   function mountVideo(src) {
     closeOldVideo();
+    const cleanSrc = String(src || "").trim();
+    if (!cleanSrc) {
+      showMsg("لینک پخش نامعتبر است.");
+      return;
+    }
+
     const scr = $("#pscr");
     const ui = $("#pui");
-    if (isMkv(src)) {
+    if (!scr) return;
+
+    if (isMkv(cleanSrc)) {
       PV = null;
-      // mkv keeps only our top bar; the player has its own control bar
       if (ui) ui.style.display = "";
       $("#player").classList.add("mkv");
+
       const mp = document.createElement("movi-player");
-      mp.setAttribute("src", src);
+      mp.setAttribute("src", cleanSrc);
       mp.setAttribute("controls", "");
       mp.setAttribute("autoplay", "");
+      mp.setAttribute("playsinline", "");
       mp.style.width = "100%";
       mp.style.height = "100%";
       scr.appendChild(mp);
       MPEL = mp;
-      $("#player").classList.add("on");
-      // the element itself is media-like: currentTime, duration, volume, play/pause
       MP = mp;
+      $("#player").classList.add("on");
       applyVol(MP);
       applyZoom();
-      // the mkv player needs an explicit start once it knows the duration
+
       let startTries = 0;
       const startIt = () => {
         if (!mp.isConnected) return;
-        if (mp.duration) {
-          try { const q = mp.play(); if (q && q.catch) q.catch(() => {}); } catch (e) {}
+        if (mp.duration && isFinite(mp.duration)) {
+          try {
+            const q = mp.play();
+            if (q && q.catch) q.catch(() => {});
+          } catch (_) {}
           return;
         }
-        if (startTries++ < 60) setTimeout(startIt, 250);
+        if (startTries++ < 80) {
+          setTimeout(startIt, 250);
+        } else if (!mDur()) {
+          showMsg(
+            "پخش MKV در مرورگر طول کشید یا پشتیبانی نشد. از «پخش در برنامه» یا VLC استفاده کن."
+          );
+        }
       };
       startIt();
-      // load movi-player once
+
       if (!window.__moviLoaded) {
         window.__moviLoaded = true;
         const s = document.createElement("script");
         s.type = "module";
         s.src = "https://cdn.jsdelivr.net/npm/movi-player/dist/element.js";
+        s.onerror = () => {
+          window.__moviLoaded = false;
+          showMsg(
+            "ماژول پخش MKV لود نشد. لینک را در VLC یا از طریق «پخش در برنامه» باز کن."
+          );
+        };
         document.head.appendChild(s);
       }
-      // pick the persian track first, and keep retrying until the player accepts it
+
       const enableSubs = () => {
         let attempts = 0;
         const tryEnable = async () => {
           let ok = false;
           try {
             const pt = mp.player;
-            const tracks = (pt && pt.getSubtitleTracks) ? pt.getSubtitleTracks() : [];
+            const tracks = pt && pt.getSubtitleTracks ? pt.getSubtitleTracks() : [];
             if (tracks && tracks.length) {
-              const faTrack = tracks.find((t) => /^(per|fas|fa|ایران)/i.test(String(t.language || "")) ||
-                /persian|farsi|فارسی/i.test(String(t.label || "")));
-              const track = faTrack || tracks[0];
-              const sel = mp.selectSubtitleTrack ? mp.selectSubtitleTrack(track.id) : pt.selectSubtitleTrack(track.id);
+              const faTrack =
+                tracks.find(
+                  (t) =>
+                    /^(per|fas|fa|ایران)/i.test(String(t.language || "")) ||
+                    /persian|farsi|فارسی/i.test(String(t.label || ""))
+                ) || tracks[0];
+              const sel = mp.selectSubtitleTrack
+                ? mp.selectSubtitleTrack(faTrack.id)
+                : pt.selectSubtitleTrack(faTrack.id);
               const res = await Promise.resolve(sel);
               ok = res !== false;
-              if (!ok) {
-                const res2 = pt.selectSubtitleTrack ? await Promise.resolve(pt.selectSubtitleTrack(track.id)) : false;
-                ok = res2 !== false;
-              }
             }
-          } catch (e) {}
+          } catch (_) {}
           if (!ok && attempts++ < 40) setTimeout(tryEnable, 500);
         };
         tryEnable();
@@ -192,24 +229,28 @@
       enableSubs();
       return;
     }
+
     if (ui) ui.style.display = "";
     const v = document.createElement("video");
     v.playsInline = true;
     v.autoplay = true;
     v.preload = "auto";
+    v.controls = false;
     v.setAttribute("playsinline", "");
     v.setAttribute("webkit-playsinline", "");
-    v.src = src;
+    v.src = cleanSrc;
+
     const subUrl = params.get("s") || params.get("sub");
     if (subUrl) {
       const tr = document.createElement("track");
       tr.kind = "subtitles";
-      tr.label = "زیرنویس";
+      tr.label = "زیرنویس فارسی";
       tr.srclang = "fa";
       tr.src = subUrl;
       tr.default = true;
       v.appendChild(tr);
     }
+
     PV = v;
     applyVol(v);
     scr.appendChild(v);
@@ -217,7 +258,11 @@
     $("#player").classList.add("on");
     applyZoom();
     wakeUI();
-    const go = () => v.play().catch(() => {});
+
+    const go = () => {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    };
     v.addEventListener("loadedmetadata", go, { once: true });
     v.addEventListener("canplay", go, { once: true });
   }

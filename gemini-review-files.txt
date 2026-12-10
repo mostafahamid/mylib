@@ -1,0 +1,1849 @@
+===== FILE: admin_server.js =====
+
+// Local admin panel for the library.
+// Start it:  node admin_server.js      (or double-click start_admin.cmd)
+// Open:      http://127.0.0.1:8787
+// It edits f2mland_links.json, can fetch new posts now, and can rebuild and
+// publish the site (the site and the app read the same files).
+// Login comes from admin_auth.json (created on first start, not in git).
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn } = require("child_process");
+const { fetchText, extractTitle, extractDownloads } = require("./f2mland_lib.js");
+
+const ROOT = __dirname;
+const PORT = Number(process.env.ADMIN_PORT || 8787);
+const HOST = "127.0.0.1";
+const DATA = path.join(ROOT, "f2mland_links.json");
+const CACHE = path.join(ROOT, "tmdb_cache.json");
+const AUTH_FILE = path.join(ROOT, "admin_auth.json");
+const LOG = path.join(ROOT, "update.log");
+const PAGE_SIZE = 24;
+
+// ---------- login ----------
+function loadAuth() {
+  try {
+    const a = JSON.parse(fs.readFileSync(AUTH_FILE, "utf8"));
+    if (a.user && a.pass) return a;
+  } catch (_) {}
+  const auth = { user: "admin", pass: "Mylib@2026" };
+  fs.writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2));
+  console.log("login file created:", AUTH_FILE, "user:", auth.user);
+  return auth;
+}
+const AUTH = loadAuth();
+const sessions = new Map(); // token -> expiry ms
+const SESSION_MS = 12 * 60 * 60 * 1000;
+
+function newSession() {
+  const token = crypto.randomBytes(24).toString("hex");
+  sessions.set(token, Date.now() + SESSION_MS);
+  return token;
+}
+function sessionOf(req) {
+  const raw = req.headers.cookie || "";
+  const m = raw.match(/adminsession=([a-f0-9]+)/);
+  if (!m) return null;
+  const exp = sessions.get(m[1]);
+  if (!exp) return null;
+  if (exp < Date.now()) {
+    sessions.delete(m[1]);
+    return null;
+  }
+  return m[1];
+}
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a || ""));
+  const y = Buffer.from(String(b || ""));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// ---------- data ----------
+let dataCache = null;
+let dataMtime = 0;
+function loadData() {
+  const st = fs.statSync(DATA);
+  if (dataCache && st.mtimeMs === dataMtime) return dataCache;
+  dataCache = JSON.parse(fs.readFileSync(DATA, "utf8"));
+  dataMtime = st.mtimeMs;
+  return dataCache;
+}
+let writeQueue = Promise.resolve();
+function saveData(list) {
+  const next = JSON.stringify(list, null, 2);
+  writeQueue = writeQueue.then(() => {
+    fs.writeFileSync(DATA + ".tmp", next);
+    fs.renameSync(DATA + ".tmp", DATA);
+  });
+  return writeQueue;
+}
+
+// ---------- titles / posters ----------
+const PERSIAN = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF\u200c]+/g;
+const MARKETING = [/\s*بدون سانسور.*$/, /\s*با زیرنویس فارسی.*$/, /\s*زیرنویس فارسی.*$/, /\s*رایگان و کامل.*$/, /\s*کامل.*$/];
+const PREFIX = /^(دانلود\s+)?(فیلم|سریال|انیمیشن|انیمه|دوبله|کالکشن|مراسم|استندآپ|استند)\s+/;
+
+function unescapeHtml(s) {
+  return String(s || "")
+    .replace(/&#0*39;|&#8217;|&rsquo;/g, "'")
+    .replace(/&#0*38;|&amp;/g, "&")
+    .replace(/&#0*34;|&quot;/g, '"')
+    .replace(/&nbsp;/g, " ");
+}
+
+function nameOf(rawTitle) {
+  let s = unescapeHtml(rawTitle);
+  for (const re of MARKETING) s = s.replace(re, " ");
+  s = s.replace(PERSIAN, " ");
+  s = s.replace(/[^A-Za-z0-9 &:._'’!?#,\-]+/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  s = s.replace(/^(19\d\d|20[0-2]\d)\s+/, "");
+  s = s.replace(/\s+(19\d\d|20[0-2]\d)\s*$/, "");
+  s = s.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9)]+$/g, "");
+  // same normalisation as normKey() in tmdb_util.js, so cache keys match
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function yearOf(title) {
+  const m = String(title || "").match(/\b(19\d\d|20\d\d)\b/g);
+  if (!m) return 0;
+  const y = +m[m.length - 1];
+  return y >= 1900 && y <= 2028 ? y : 0;
+}
+function isSeries(url) {
+  return /\/series\//.test(String(url || ""));
+}
+
+let indexCache = null;
+
+let posterIndex = null;
+function posters() {
+  if (posterIndex) return posterIndex;
+  posterIndex = { exact: new Map(), loose: new Map() };
+  let cache = { items: {} };
+  try {
+    cache = JSON.parse(fs.readFileSync(CACHE, "utf8"));
+  } catch (_) {}
+  for (const [key, item] of Object.entries(cache.items || {})) {
+    if (!item || item.miss || !item.p) continue;
+    const parts = key.split(":");
+    const media = parts[0];
+    const year = parts.length > 2 ? parts[parts.length - 1] : "0";
+    const name = parts.slice(1, parts.length - 1).join(":");
+    posterIndex.exact.set(`${media}:${name}:${year}`, item);
+    if (!posterIndex.loose.has(name)) posterIndex.loose.set(name, item);
+  }
+  return posterIndex;
+}
+function metaFor(entry) {
+  const name = nameOf(entry.title);
+  if (!name) return null;
+  const idx = posters();
+  const media = isSeries(entry.url) ? "tv" : "movie";
+  const year = yearOf(entry.title);
+  return idx.exact.get(`${media}:${name}:${year}`) || idx.exact.get(`${media}:${name}:0`) || idx.loose.get(name) || null;
+}
+
+// Covers from the source site, used when TMDB has none (enrich_posters.js).
+let coverCache = null;
+let coverMtime = 0;
+function covers() {
+  try {
+    const file = path.join(ROOT, "posters.json");
+    const st = fs.statSync(file);
+    if (!coverCache || st.mtimeMs !== coverMtime) {
+      coverCache = JSON.parse(fs.readFileSync(file, "utf8"));
+      coverMtime = st.mtimeMs;
+    }
+    return coverCache;
+  } catch (_) {
+    return {};
+  }
+}
+function num(v) {
+  return typeof v === "number" ? v : 0;
+}
+
+// what the panel shows for one entry
+function view(entry) {
+  const meta = metaFor(entry);
+  const downloads = (entry.downloads || []).filter((d) => d && d.url);
+  const year = yearOf(entry.title);
+  return {
+    url: entry.url,
+    title: unescapeHtml(entry.title).replace(/^دانلود\s+/, ""),
+    titleFa: unescapeHtml(entry.title_fa || ""),
+    source: entry.url,
+    year,
+    series: isSeries(entry.url),
+    dub: !!entry.dub,
+    hsub: !!entry.hsub,
+    imdb: entry.imdb || "",
+    imdbUrl: entry.imdb ? "https://www.imdb.com/title/" + entry.imdb + "/" : "",
+    links: downloads.length,
+    firstLink: downloads[0] ? downloads[0].url : "",
+    qualities: [...new Set(downloads.map((d) => (d.quality || "").trim()).filter(Boolean))].slice(0, 6),
+    poster: meta && meta.p
+      ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w342" + meta.p + "&w=342&output=webp"
+      : covers()[entry.url] || "",
+    rating: meta ? Math.round(num(meta.r) * 10) / 10 : 0,
+    overview: meta ? String(meta.ov || "").slice(0, 220) : "",
+    titleEn: meta && meta.on ? meta.on : "",
+    titleTmdb: meta && meta.n ? meta.n : "",
+    added: entry.added_at || "",
+  };
+}
+
+// ---------- helpers ----------
+function send(res, code, body, headers) {
+  const data = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(code, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    ...(headers || {}),
+  });
+  res.end(data);
+}
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (c) => {
+      raw += c;
+      if (raw.length > 2e6) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (_) {
+        resolve({});
+      }
+    });
+    req.on("error", () => resolve({}));
+  });
+}
+const running = new Map(); // job name -> started at
+
+// Runs one node script in the project folder and collects its output.
+function runNode(script, args, extraEnv) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn(process.execPath, [script, ...(args || [])], {
+      cwd: ROOT,
+      env: { ...process.env, ...(extraEnv || {}) },
+      windowsHide: true,
+    });
+    let out = "";
+    const add = (c) => {
+      out += c.toString();
+      if (out.length > 200000) out = out.slice(-120000);
+    };
+    child.stdout.on("data", add);
+    child.stderr.on("data", add);
+    child.on("close", (code) => resolve({ code, out, ms: Date.now() - started }));
+    child.on("error", (e) => resolve({ code: -1, out: String(e.message), ms: Date.now() - started }));
+  });
+}
+
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
+
+// ---------- routes ----------
+async function api(req, res, url) {
+  const p = url.pathname;
+
+  if (p === "/api/login" && req.method === "POST") {
+    const body = await readBody(req);
+    if (!safeEqual(body.user, AUTH.user) || !safeEqual(body.pass, AUTH.pass)) {
+      await new Promise((r) => setTimeout(r, 400));
+      return send(res, 401, { error: "نام کاربری یا رمز عبور درست نیست" });
+    }
+    const token = newSession();
+    return send(res, 200, { ok: true }, {
+      "set-cookie": `adminsession=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}`,
+    });
+  }
+
+  const token = sessionOf(req);
+  if (!token) return send(res, 401, { error: "login required" });
+
+  if (p === "/api/logout" && req.method === "POST") {
+    sessions.delete(token);
+    return send(res, 200, { ok: true }, { "set-cookie": "adminsession=; Path=/; Max-Age=0" });
+  }
+
+  if (p === "/api/stats") {
+    const list = loadData();
+    const data = {
+      entries: list.length,
+      links: list.reduce((n, e) => n + (e.downloads || []).length, 0),
+      dub: list.filter((e) => e.dub).length,
+      hsub: list.filter((e) => e.hsub).length,
+      imdb: list.filter((e) => e.imdb).length,
+      titleFa: list.filter((e) => e.title_fa).length,
+      built: null,
+      titles: null,
+      siteLinks: null,
+      lastRun: null,
+      running: [...running.keys()],
+    };
+    try {
+      const indexFile = path.join(ROOT, "site", "data-index.js");
+      const st = fs.statSync(indexFile);
+      if (!indexCache || indexCache.mtime !== st.mtimeMs) {
+        const src = fs.readFileSync(indexFile, "utf8");
+        const m = src.match(/window\.LIB_META=(\{[\s\S]*?\});/);
+        indexCache = { mtime: st.mtimeMs, meta: m ? JSON.parse(m[1]) : null };
+      }
+      const meta = indexCache.meta || {};
+      data.titles = meta.titles != null ? meta.titles : null;
+      data.siteLinks = meta.links != null ? meta.links : null;
+      data.built = st.mtime.toISOString();
+    } catch (_) {}
+    try {
+      const lines = fs.readFileSync(LOG, "utf8").trim().split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (/=====\s*end/.test(lines[i]) || /=====\s*start/.test(lines[i])) {
+          data.lastRun = lines[i].trim();
+          break;
+        }
+      }
+    } catch (_) {}
+    return send(res, 200, data);
+  }
+
+  if (p === "/api/items") {
+    const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
+    const filter = String(url.searchParams.get("filter") || "");
+    const page = Math.max(1, Number(url.searchParams.get("page") || 1));
+    let list = loadData();
+    if (q) {
+      list = list.filter((e) => {
+        const hay = `${e.title || ""} ${e.title_fa || ""} ${e.url || ""} ${e.imdb || ""}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    if (filter === "dub") list = list.filter((e) => e.dub);
+    else if (filter === "hsub") list = list.filter((e) => e.hsub);
+    else if (filter === "nolinks") list = list.filter((e) => !(e.downloads || []).length);
+    else if (filter === "series") list = list.filter((e) => isSeries(e.url));
+    else if (filter === "movie") list = list.filter((e) => !isSeries(e.url));
+    list = list.slice().sort((a, b) => String(b.url).localeCompare(String(a.url)));
+    const total = list.length;
+    const items = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(view);
+    return send(res, 200, { total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), items });
+  }
+
+  if (p === "/api/delete" && req.method === "POST") {
+    const body = await readBody(req);
+    const target = String(body.url || "");
+    const list = loadData()
+      .slice()
+      .filter((e) => e.url !== target);
+    if (list.length === loadData().length) return send(res, 404, { error: "پیدا نشد" });
+    await saveData(list);
+    return send(res, 200, { ok: true, removed: target, left: list.length });
+  }
+
+  if (p === "/api/add" && req.method === "POST") {
+    const body = await readBody(req);
+    let target = String(body.url || "").trim();
+    if (!/^https?:\/\//i.test(target)) target = "https://www.f2mland.top" + (target.startsWith("/") ? "" : "/") + target;
+    if (!/f2mland\.top|myf2ms\.top/i.test(target)) return send(res, 400, { error: "فقط لینک f2mland.top یا myf2ms.top پذیرفته می‌شود" });
+    const list = loadData();
+    if (list.some((e) => e.url === target)) return send(res, 409, { error: "این مطلب از قبل در فهرست است" });
+    let html;
+    try {
+      html = await fetchText(target, 3);
+    } catch (e) {
+      return send(res, 502, { error: "دریافت صفحه ناموفق بود: " + e.message });
+    }
+    const downloads = extractDownloads(html);
+    if (!downloads.length) return send(res, 422, { error: "هیچ لینک دانلودی در آن صفحه پیدا نشد" });
+    const title = extractTitle(html) || target;
+    const entry = { url: target, title, downloads };
+    // tags from the page title and from the file names, the same words the site uses
+    const sig = title + " " + downloads.map((d) => `${d.url} ${d.quality || ""} ${d.label || ""}`).join(" ");
+    if (/دوبله|دوزبانه|dubbed|\b2dub|dual[.\-_ ]?audio/i.test(sig)) entry.dub = true;
+    if (/چسبیده|هاردساب|hardsub|hard[.\-_ ]?sub/i.test(sig)) entry.hsub = true;
+    const imdb = html.match(/imdb\.com\/title\/(tt\d+)/i) || html.match(/\b(tt\d{7,10})\b/);
+    if (imdb) entry.imdb = imdb[1];
+    entry.added_at = new Date().toISOString().slice(0, 10);
+    list.push(entry);
+    list.sort((a, b) => String(a.url).localeCompare(String(b.url)));
+    await saveData(list);
+    return send(res, 200, { ok: true, item: view(entry) });
+  }
+
+  if (p === "/api/search-new" && req.method === "POST") {
+    if (running.has("search")) return send(res, 429, { error: "یک جست‌وجو در حال اجراست" });
+    running.set("search", Date.now());
+    try {
+      const before = new Set(loadData().map((e) => e.url));
+      const r = await runNode("refresh_f2mland.js", [], { REFRESH_MAX_NEW: process.env.REFRESH_MAX_NEW || "200" });
+      dataCache = null; // the file changed under us
+      const after = loadData();
+      const fresh = after.filter((e) => !before.has(e.url));
+      const items = fresh.sort((a, b) => String(b.url).localeCompare(String(a.url))).map(view);
+      return send(res, 200, {
+        ok: r.code === 0,
+        code: r.code,
+        ms: r.ms,
+        added: items.length,
+        checked: after.length,
+        items,
+        output: r.out.split("\n").filter(Boolean).slice(-12).join("\n"),
+      });
+    } finally {
+      running.delete("search");
+    }
+  }
+
+  if (p === "/api/build" && req.method === "POST") {
+    if (running.has("build")) return send(res, 429, { error: "یک ساخت در حال اجراست" });
+    running.set("build", Date.now());
+    try {
+      const r = await runNode("build_site.js", []);
+      return send(res, 200, { ok: r.code === 0, code: r.code, ms: r.ms, output: r.out.split("\n").filter(Boolean).slice(-8).join("\n") });
+    } finally {
+      running.delete("build");
+    }
+  }
+
+  if (p === "/api/deploy" && req.method === "POST") {
+    if (running.has("deploy")) return send(res, 429, { error: "یک انتشار در حال اجراست" });
+    const wrangler = wranglerPath();
+    if (!wrangler) return send(res, 500, { error: "wrangler پیدا نشد. npm install -g wrangler" });
+    running.set("deploy", Date.now());
+    try {
+      const r = await runNode(wrangler, ["pages", "deploy", "site", "--project-name", "mylib-site", "--commit-dirty=true"]);
+      return send(res, 200, { ok: r.code === 0, code: r.code, ms: r.ms, output: r.out.split("\n").filter(Boolean).slice(-8).join("\n") });
+    } finally {
+      running.delete("deploy");
+    }
+  }
+
+  if (p === "/api/log") {
+    let text = "";
+    try {
+      text = fs.readFileSync(LOG, "utf8").trim().split("\n").slice(-60).join("\n");
+    } catch (_) {}
+    return send(res, 200, { text });
+  }
+
+  return send(res, 404, { error: "not found" });
+}
+
+function wranglerPath() {
+  const candidates = [
+    path.join(process.env.APPDATA || "", "npm", "node_modules", "wrangler", "bin", "wrangler.js"),
+    path.join(process.env.ProgramFiles || "", "nodejs", "node_modules", "wrangler", "bin", "wrangler.js"),
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch (_) {}
+  }
+  return null;
+}
+
+// ---------- static files ----------
+const PAGES = {
+  "/": path.join(ROOT, "admin", "index.html"),
+  "/index.html": path.join(ROOT, "admin", "index.html"),
+  "/admin.css": path.join(ROOT, "admin", "admin.css"),
+  "/admin.js": path.join(ROOT, "admin", "admin.js"),
+};
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://" + HOST + ":" + PORT);
+  try {
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+    const file = PAGES[url.pathname];
+    if (!file || !fs.existsSync(file)) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      return res.end("not found");
+    }
+    res.writeHead(200, { "content-type": MIME[path.extname(file)] || "text/plain; charset=utf-8", "cache-control": "no-store" });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    console.error("request failed:", e);
+    if (!res.headersSent) send(res, 500, { error: String(e.message || e) });
+    else res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`admin panel: http://${HOST}:${PORT}`);
+  console.log(`user: ${AUTH.user}   password: ${AUTH.pass}   (change it in admin_auth.json)`);
+});
+
+===== END: admin_server.js =====
+
+===== FILE: build_site.js =====
+
+// Builds site/data-index.js + site/shards-N.js from f2mland_links.json + zardfilm_links.json
+// Run: bun build_site.js
+import fs from "node:fs";
+import path from "node:path";
+import { cacheKey } from "./tmdb_util.js";
+import { zipDirectory } from "./zip_site.js";
+
+// Flat files in site/ (no subfolders): aapt2 on Windows writes asset paths with
+// backslashes, which WebView cannot load from file:///android_asset/.
+const OUT = "site";
+const PER_SHARD = 150;
+const MAX_MAIN = 3; // download buttons per title
+
+const TYPES = ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
+
+// TMDB returns genre names in English (fa-IR gives null), so translate them here.
+const GENRE_FA = {
+  Action: "اکشن",
+  "Action & Adventure": "اکشن و ماجراجویی",
+  Adventure: "ماجراجویی",
+  Animation: "انیمیشن",
+  Comedy: "کمدی",
+  Crime: "جنایی",
+  Documentary: "مستند",
+  Drama: "درام",
+  Family: "خانوادگی",
+  Fantasy: "فانتزی",
+  History: "تاریخی",
+  Horror: "ترسناک",
+  Kids: "کودکان",
+  Music: "موسیقی",
+  Mystery: "رازآلود",
+  News: "خبری",
+  Reality: "رئالیتی",
+  Romance: "عاشقانه",
+  "Sci-Fi & Fantasy": "علمی‌تخیلی و فانتزی",
+  "Science Fiction": "علمی‌تخیلی",
+  Soap: "سریال دنباله‌دار",
+  "TV Movie": "فیلم تلویزیونی",
+  Talk: "گفت‌وگومحور",
+  Thriller: "هیجان‌انگیز",
+  War: "جنگی",
+  "War & Politics": "جنگی و سیاسی",
+  Western: "وسترن",
+};
+const CODE = { movie: 0, series: 1, anime: 2, animation: 3, collection: 4, other: 5 };
+
+const TAIL = [
+  /\s*بدون سانسور\s+با\s+زیرنویس فارسی چسبیده\s*$/,
+  /\s*بدون سانسور\s+و\s+زیرنویس فارسی\s*$/,
+  /\s*بدون سانسور\s*$/,
+  /\s*با\s+زیرنویس فارسی چسبیده\s*$/,
+  /\s*زیرنویس فارسی چسبیده\s*$/,
+  /\s*رایگان و کامل\s*$/,
+  /\s*کامل و رایگان\s*$/,
+  /\s*رایگان\s*$/,
+];
+
+function unescapeHtml(s) {
+  return String(s || "")
+    .replace(/&#0*39;|&#8217;|&rsquo;/g, "'")
+    .replace(/&#0*34;|&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ");
+}
+
+function cleanTitle(raw) {
+  let s = unescapeHtml(raw).replace(/\s+/g, " ").trim().replace(/^دانلود\s+/, "");
+  let type = "other";
+  const m = s.match(/^(فیلم|سریال|انیمیشن|انیمه|کالکشن|مراسم|استندآپ|استند)\s+/);
+  if (m) {
+    s = s.slice(m[0].length);
+    type = { فیلم: "movie", سریال: "series", انیمیشن: "animation", انیمه: "anime", کالکشن: "collection" }[m[1]] || "other";
+  }
+  for (const re of TAIL) s = s.replace(re, "");
+  return { title: s.replace(/\s+/g, " ").trim(), type };
+}
+
+function yearOf(title) {
+  const m = title.match(/\b(19\d\d|20\d\d)\b/g);
+  if (!m) return 0;
+  const y = +m[m.length - 1];
+  // titles like "Blade Runner 2099" are names, not release years
+  return y >= 1900 && y <= 2028 ? y : 0;
+}
+
+function flags(q) {
+  const t = String(q || "").toLowerCase();
+  let f = 0;
+  if (/2160|4k|\buhd\b/.test(t)) f |= 1;
+  if (/1080/.test(t)) f |= 2;
+  if (/720/.test(t)) f |= 4;
+  if (/480/.test(t)) f |= 8;
+  if (/دوبله|صوت|دوزبانه|dubbed|2dub|dual[.\-_ ]?audio/.test(t)) f |= 16;
+  return f;
+}
+
+function qualityFromUrl(u) {
+  const t = String(u || "").toLowerCase();
+  if (/2160|4k/.test(t)) return "4K 2160p";
+  if (/1080/.test(t)) return "1080p";
+  if (/720/.test(t)) return "720p";
+  if (/480/.test(t)) return "480p";
+  return "";
+}
+
+// ---------- link classification ----------
+const EP_RE = /s\d{1,2}e\d{1,3}|[?&]episode=|\bقسمت\s*\d|فصل\s*\d/i;
+const DUB_RE = /دوبله|دوزبانه|dubbed|dub\b|dual[.\-_ ]?audio|2dub/i;
+const HARD_RE = /hardsub|hard[.\-_ ]?sub|چسبیده/i;
+const SOFT_RE = /softsub|soft[.\-_ ]?sub|subbed|blusub|farsi[.\-_ ]?sub|\/sub\/|زیرنویس/i;
+const NOSUB_RE = /nosub|no[.\-_ ]?sub/i;
+
+function rank(l) {
+  const t = ((l.q || "") + " " + l.u).toLowerCase();
+  if (/2160|4k|uhd/.test(t)) return 4;
+  if (/1080/.test(t)) return 3;
+  if (/720/.test(t)) return 2;
+  if (/480/.test(t)) return 1;
+  return 0;
+}
+
+function qLabel(l) {
+  if (l.q) return l.q;
+  const r = rank(l);
+  return r === 4 ? "4K" : r === 3 ? "1080p" : r === 2 ? "720p" : r === 1 ? "480p" : "";
+}
+
+function subType(l) {
+  const s = l.u + " " + l.l + " " + l.q;
+  if (HARD_RE.test(s)) return "hard";
+  if (SOFT_RE.test(s)) return "soft";
+  if (NOSUB_RE.test(s)) return "nosub";
+  // the post itself is a hardsub release (tag from refresh_f2mland.js)
+  if (l.h) return "hard";
+  return "";
+}
+
+function isDub(l) {
+  // l.d: the whole post is a dubbed release (tag from refresh_f2mland.js)
+  return l.d === 1 || DUB_RE.test(l.q + " " + l.l + " " + l.u);
+}
+
+// season + episode out of "S01E02", "?season=2&episode=5" or the label "قسمت 3"
+const SE_RE = /s(\d{1,2})[.\-_ ]?e(\d{1,3})/i;
+function epInfo(l) {
+  const s = (l.u || "") + " " + (l.l || "");
+  let m = s.match(SE_RE);
+  if (m) return { season: Math.max(1, +m[1]), ep: +m[2] };
+  const em = l.u.match(/[?&]episode=(\d+)/i) || (l.l || "").match(/قسمت\s*(\d+)/) || (l.u || "").match(/قسمت\s*(\d+)/);
+  if (!em) return null;
+  const sm = l.u.match(/[?&]season=(\d+)/i) || (l.l || "").match(/فصل\s*(\d+)/);
+  return { season: sm ? Math.max(1, +sm[1]) : 1, ep: +em[1] };
+}
+
+// season -> episode -> one link per quality
+function buildSeasons(links) {
+  const seasons = new Map();
+  for (const l of links) {
+    const info = epInfo(l);
+    const s = info ? info.season : 0; // 0 = loose links, no episode number
+    const e = info ? info.ep : 0;
+    let eps = seasons.get(s);
+    if (!eps) seasons.set(s, (eps = new Map()));
+    let arr = eps.get(e);
+    if (!arr) eps.set(e, (arr = []));
+    arr.push(l);
+  }
+
+  const out = [];
+  for (const [season, eps] of [...seasons].sort((a, b) => a[0] - b[0])) {
+    const list = [];
+    for (const [ep, arr] of [...eps].sort((a, b) => a[0] - b[0])) {
+      const byQ = new Map();
+      for (const l of arr) {
+        const key = `${rank(l)}|${isDub(l) ? 1 : 0}`;
+        const prev = byQ.get(key);
+        if (!prev || String(l.q).length > String(prev.q).length) byQ.set(key, l);
+      }
+      // normal releases first, then dubbed, each best quality first
+      const sorted = [...byQ.values()].sort((a, b) => (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || rank(b) - rank(a));
+      list.push([ep, sorted.map((l) => [l.u, qLabel(l), subType(l), isDub(l) ? 1 : 0])]);
+    }
+    out.push([season, list]);
+  }
+  return out;
+}
+
+// Three quality buttons + every dubbed quality + one backup link.
+// Episodic titles (series) keep every episode instead.
+function curate(rawLinks) {
+  const seen = new Set();
+  const links = [];
+  for (const l of rawLinks) {
+    if (!l.u || seen.has(l.u)) continue;
+    seen.add(l.u);
+    links.push(l);
+  }
+
+  const episodic = links.filter((l) => epInfo(l)).length >= 3;
+  if (episodic) return { episodic: true, seasons: buildSeasons(links) };
+
+  const byQuality = (a, b) => rank(b) - rank(a) || String(a.u).length - String(b.u).length;
+  const dubLinks = links.filter(isDub).sort(byQuality);
+  const plain = links.filter((l) => !isDub(l)).sort(byQuality);
+
+  const main = [];
+  const usedRanks = new Set();
+  for (const l of plain) {
+    const r = rank(l);
+    if (r && !usedRanks.has(r)) {
+      usedRanks.add(r);
+      main.push(l);
+      if (main.length === MAX_MAIN) break;
+    }
+  }
+  // fewer than three distinct qualities available: fill up with the best rest
+  for (const l of plain) {
+    if (main.length >= MAX_MAIN) break;
+    if (!main.includes(l)) main.push(l);
+  }
+  // a dubbed-only post: keep a playable default, the dub list stays as is
+  if (!main.length && dubLinks.length) main.push(dubLinks[0]);
+
+  const dub = [];
+  const dubRanks = new Set();
+  for (const l of dubLinks) {
+    const r = rank(l);
+    if (dubRanks.has(r)) continue;
+    dubRanks.add(r);
+    dub.push(l);
+  }
+
+  const taken = new Set([...main, ...dub].map((l) => l.u));
+  const alt = plain.find((l) => !taken.has(l.u)) || dubLinks.find((l) => !taken.has(l.u)) || null;
+
+  return { episodic: false, main, dub, alt };
+}
+
+const ser = (l) => [l.u, qLabel(l), subType(l)];
+
+// ---------- collect ----------
+// some scraped URLs carry HTML entities ("&#038;episode=3"), which break both the
+// link and season/episode parsing
+function fixUrl(u) {
+  return String(u || "").replace(/&#0*38;|&amp;/g, "&").replace(/&#0*0?39;|&#8217;/g, "'").trim();
+}
+
+// Covers for titles TMDB does not have, taken from the source post (enrich_posters.js).
+let posters = {};
+try {
+  posters = JSON.parse(fs.readFileSync("posters.json", "utf8"));
+} catch (_) {}
+
+const recs = new Map();
+function push(title, type, links, tfa, img) {
+  const key = title.toLowerCase();
+  let r = recs.get(key);
+  if (!r) {
+    r = { t: title, type, links: [] };
+    recs.set(key, r);
+  }
+  if (!r.tfa && tfa) r.tfa = tfa;
+  if (!r.post && img) r.post = img;
+  for (const raw of links) {
+    const l = { ...raw, u: fixUrl(raw.u) };
+    if (!l.u) continue;
+    if (!r.links.some((e) => e.u === l.u)) r.links.push(l);
+  }
+}
+
+// ---- source 1: f2mland ----
+const f2m = JSON.parse(fs.readFileSync("f2mland_links.json", "utf8"));
+for (const x of f2m) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = c.type;
+  if (type === "other" && /\/series\//.test(x.url)) type = "series";
+  // dub / hsub are title-level tags from the source (refresh_f2mland.js)
+  const tag = { d: x.dub ? 1 : 0, h: x.hsub ? 1 : 0 };
+  const links = (x.downloads || [])
+    .filter((d) => d && d.url)
+    .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
+  // Persian name from the source, used only when the page title has no Persian
+  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "");
+}
+
+// ---- source 2: zardfilm ----
+const zf = JSON.parse(fs.readFileSync("zardfilm_links.json", "utf8"));
+for (const x of zf) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = c.type;
+  if (type === "other" && /\/series\//.test(x.url)) type = "series";
+  const list = (x.downloads || []).filter(Boolean);
+  const links = list.map((u) => ({
+    u: typeof u === "string" ? u : u.url,
+    q: typeof u === "string" ? qualityFromUrl(u) : (u.quality || "").trim(),
+    l: typeof u === "string" ? "" : (u.label || "").trim(),
+    s: 1,
+  }));
+  push(c.title, type, links, "", posters[x.url] || "");
+}
+
+// ---- attach TMDB metadata (optional, built by enrich_tmdb.js) ----
+let rows = [...recs.values()].map((r) => ({ ...r, y: yearOf(r.t) }));
+let tmdb = { items: {} };
+try {
+  tmdb = JSON.parse(fs.readFileSync("tmdb_cache.json", "utf8"));
+} catch (_) {}
+let hits = 0;
+for (const r of rows) {
+  const key = cacheKey(r.t, r.type, r.y);
+  const hit = key && tmdb.items && tmdb.items[key];
+  if (hit && !hit.miss) {
+    r.tm = hit;
+    hits++;
+    if (!r.y && hit.y) r.y = hit.y;
+  }
+}
+if (hits) console.log("tmdb matches:", hits, "/", rows.length);
+
+// ---- merge rows that point at the same TMDB id ----
+const groups = new Map();
+const mergedRows = [];
+let mergeCount = 0;
+for (const r of rows) {
+  const id = r.tm ? `${r.tm.m}:${r.tm.id}` : "";
+  if (!id) {
+    mergedRows.push(r);
+    continue;
+  }
+  const g = groups.get(id);
+  if (!g) {
+    r.rawCount = r.links.length;
+    groups.set(id, r);
+    mergedRows.push(r);
+    continue;
+  }
+  mergeCount++;
+  for (const l of r.links) if (!g.links.some((e) => e.u === l.u)) g.links.push(l);
+  if (r.rawCount > g.rawCount) {
+    g.rawCount = r.rawCount;
+    g.t = r.t; // keep the richest title for the merged card
+  }
+  if (!g.y && r.y) g.y = r.y;
+  if (!g.tfa && r.tfa) g.tfa = r.tfa;
+  if (r.type === "series") g.type = "series";
+}
+console.log("merged duplicate cards:", mergeCount, "->", mergedRows.length, "cards");
+
+// ---- curate links and sort ----
+for (const r of mergedRows) {
+  r.cur = curate(r.links);
+  r.y = r.y || (r.tm && r.tm.y) || 0;
+}
+
+rows = mergedRows.sort((a, b) => (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
+rows.forEach((r, i) => (r._idx = i));
+
+// ---- category mask per title (genres + region + trending) ----
+let trending = { movie: {}, tv: {} };
+try { trending = JSON.parse(fs.readFileSync("trending.json", "utf8")); } catch (_) {}
+for (const k of ["movie", "tv"]) for (const p of ["week", "month", "year"]) trending[k][p] = new Set(trending[k][p] || []);
+const GENRE_BIT = Object.fromEntries(Object.keys(GENRE_FA).map((g, i) => [g, i]));
+const ASIAN_LANGS = new Set(["zh", "ja", "ko", "th", "vi", "id", "ms", "tl"]);
+const ASIAN_COUNTRIES = new Set(["CN", "JP", "KR", "TH", "VN", "ID", "MY", "PH", "TW", "HK"]);
+for (const r of rows) {
+  let genreMask = 0;
+  let specialMask = 0;
+  const tm = r.tm;
+  if (tm) {
+    for (const g of tm.g || []) {
+      const b = GENRE_BIT[g];
+      if (b !== undefined) genreMask |= (1 << b);
+    }
+    const ol = tm.ol;
+    const oc = tm.oc || [];
+    if (ASIAN_LANGS.has(ol) || oc.some((c) => ASIAN_COUNTRIES.has(c))) specialMask |= (1 << 0);
+    if (ol === "tr" || oc.includes("TR")) specialMask |= (1 << 1);
+    if ((ol === "hi" || ol === "ur") && oc.includes("IN")) specialMask |= (1 << 2);
+    const media = tm.m === "tv" ? "tv" : "movie";
+    const id = tm.id;
+    if (id && trending[media].week.has(id)) specialMask |= (1 << 3);
+    if (id && trending[media].month.has(id)) specialMask |= (1 << 4);
+    if (id && trending[media].year.has(id)) specialMask |= (1 << 5);
+  }
+  r.catMask = genreMask;
+  r.specialMask = specialMask;
+}
+
+fs.mkdirSync(OUT, { recursive: true });
+for (const f of fs.readdirSync(OUT)) {
+  if (/^(shards-\d+\.js|data-index\.js)$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true });
+}
+fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
+
+// Card title: add the source Persian name when the page title is Latin only.
+const HAS_FA = /[\u0600-\u06FF]/;
+const displayTitle = (r) => (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
+
+const index = [];
+let totalLinks = 0;
+let shardNo = 0;
+for (let i = 0; i < rows.length; i += PER_SHARD) {
+  const chunk = rows.slice(i, i + PER_SHARD);
+  const data = {
+    start: i,
+    recs: chunk.map((r) => {
+      const rec = {};
+      if (r.cur.episodic) {
+        rec.s = r.cur.seasons;
+      } else {
+        rec.d = r.cur.main.map(ser);
+        if (r.cur.dub.length) rec.dub = r.cur.dub.map(ser);
+        if (r.cur.alt) rec.alt = ser(r.cur.alt);
+      }
+      if (r.tm) {
+        if (r.tm.ov) rec.ov = r.tm.ov;
+        if (r.tm.g && r.tm.g.length) rec.g = r.tm.g.map((g) => GENRE_FA[g] || g);
+        if (r.tm.n) rec.n = r.tm.n;
+        if (r.tm.on) rec.on = r.tm.on;
+        if (r.tm.b) rec.b = r.tm.b;
+        if (r.tm.ad) rec.ad = r.tm.ad;
+      }
+      return rec;
+    }),
+  };
+  fs.writeFileSync(path.join(OUT, `shards-${shardNo}.js`), `window.LIB_SHARD(${shardNo},${JSON.stringify(data)});`);
+
+  for (const r of chunk) {
+    let shown;
+    if (r.cur.episodic) {
+      shown = [];
+      for (const [, eps] of r.cur.seasons) for (const [, links] of eps) shown.push(...links);
+    } else {
+      shown = [...r.cur.main, ...r.cur.dub, ...(r.cur.alt ? [r.cur.alt] : [])];
+    }
+    let f = 0;
+    if (r.cur.episodic) {
+      // episodic links are already compact arrays: [url, quality, sub, dub]
+      for (const [, eps] of r.cur.seasons) {
+        for (const [, links] of eps) {
+          for (const l of links) f |= flags((l[1] || "") + " " + l[0] + (l[3] ? " dubbed" : ""));
+        }
+      }
+    } else {
+      for (const l of shown) f |= flags(qLabel(l) + " " + l.u + (isDub(l) ? " dubbed" : ""));
+    }
+    totalLinks += shown.length;
+    index.push([
+      displayTitle(r),
+      r.y,
+      CODE[r.type] ?? 5,
+      0, // source mask is gone: the UI must not show where a link came from
+      f,
+      shown.length,
+      shardNo,
+      (r.tm && r.tm.p) || r.post || "",
+      r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
+      r.catMask || 0,
+      r.specialMask || 0,
+    ]);
+  }
+  shardNo++;
+}
+
+const GENRE_LIST = Object.keys(GENRE_FA);
+const categories = [
+  { label: "همه", bit: -1 },
+  { label: "آسیایی", bit: 27 },
+  { label: "ترکی", bit: 28 },
+  { label: "بالیوود", bit: 29 },
+  { label: "محبوب این هفته", bit: 30 },
+  { label: "محبوب این ماه", bit: 31 },
+  { label: "محبوب این سال", bit: 32 },
+  ...GENRE_LIST.map((g) => ({ label: GENRE_FA[g] || g, bit: GENRE_BIT[g] })),
+];
+
+// ---------- featured movies for the home carousel ----------
+// Real movies popular this month (TMDB trending), in trending order. No series.
+const byTmdbId = new Map(rows.filter((r) => r.tm && r.tm.id).map((r) => [`${r.tm.m || (r.type === "series" ? "tv" : "movie")}:${r.tm.id}`, r]));
+const monthIds = (trending.movie && trending.movie.month) ? [...trending.movie.month] : [];
+const featuredPool = [];
+for (const id of monthIds) {
+  const r = byTmdbId.get(`movie:${id}`);
+  if (r && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+  if (featuredPool.length >= 6) break;
+}
+// fallback if not enough matched
+if (featuredPool.length < 6) {
+  for (const r of rows) {
+    if (r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+    if (featuredPool.length >= 6) break;
+  }
+}
+
+const featuredSeries = featuredPool
+  .slice(0, 6)
+  .map((r) => ({
+    i: r._idx,
+    t: r.t,
+    en: (r.tm && (r.tm.on || r.tm.n)) || r.t,
+    fa: (r.tm && r.tm.n) || r.t,
+    y: r.y || 0,
+    p: (r.tm && r.tm.p) || "",
+    b: (r.tm && r.tm.b) || "",
+    g: (r.tm && r.tm.g) ? (r.tm.g.map((x) => GENRE_FA[x] || x)) : [],
+    r: r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
+    ov: r.tm.ov,
+    ad: r.tm.ad || "",
+  }));
+
+const meta = {
+  titles: index.length,
+  links: totalLinks,
+  shards: shardNo,
+  perShard: PER_SHARD,
+  types: TYPES,
+  categories: categories,
+  built: new Date().toISOString().slice(0, 10),
+};
+fs.writeFileSync(
+  path.join(OUT, "data-index.js"),
+  `window.LIB_META=${JSON.stringify(meta)};\nwindow.LIB_INDEX=${JSON.stringify(index)};\nwindow.LIB_FEATURED=${JSON.stringify(featuredSeries)};\n`
+);
+
+console.log("titles:", meta.titles, "links:", meta.links, "shards:", meta.shards);
+console.log("index KB:", Math.round(fs.statSync(path.join(OUT, "data-index.js")).size / 1024));
+
+// always ship a fresh upload package next to the site
+const zip = zipDirectory(OUT, "site-upload.zip");
+console.log(`site-upload.zip: ${zip.files} files, ${(zip.bytes / 1048576).toFixed(1)} MB`);
+
+===== END: build_site.js =====
+
+===== FILE: site/watch.js =====
+
+(() => {
+  "use strict";
+  const params = new URLSearchParams(location.search);
+  const videoUrl = params.get("u") || "";
+  const itemIndex = params.has("i") ? Number(params.get("i")) : NaN;
+  const label = params.get("title") || "";
+
+  const $ = (s) => document.querySelector(s);
+  const hasNative = () => !!(window.Android && typeof window.Android.playVideo === "function");
+  let PV = null;   // <video> for mp4/webm
+  let MP = null;   // movi-player instance for mkv
+  let MPEL = null; // <movi-player> element
+  let uiTimer = null;
+
+  // one adapter for both players, so every gesture works the same way
+  const media = () => PV || MP;
+  function mDur() {
+    const m = media();
+    const d = m ? Number(m.duration) : 0;
+    return isFinite(d) && d > 0 ? d : 0;
+  }
+  function mTime() {
+    const m = media();
+    const t = m ? Number(m.currentTime) : 0;
+    return isFinite(t) && t > 0 ? t : 0;
+  }
+  function mVolume() {
+    const m = media();
+    return m ? (m.muted ? 0 : Number(m.volume) || 0) : 1;
+  }
+  function mSeek(t) {
+    const m = media(); if (!m) return;
+    try { m.currentTime = t; } catch (e) {}
+  }
+  function mToggle() {
+    const m = media(); if (!m) return;
+    try {
+      if (m.paused) { const q = m.play(); if (q && q.catch) q.catch(() => {}); }
+      else m.pause();
+    } catch (e) {}
+  }
+
+  const pTitle = $("#pTitle");
+  if (pTitle) {
+    if (label) pTitle.textContent = label;
+    else if (!isNaN(itemIndex) && window.LIB_INDEX && window.LIB_INDEX[itemIndex]) pTitle.textContent = window.LIB_INDEX[itemIndex][0];
+    else pTitle.textContent = "پخش";
+  }
+
+  const VOLK = "zc_vol", MUTEK = "zc_mute";
+  function savedVol() {
+    try { const s = localStorage.getItem(VOLK); if (s !== null) return Math.max(0, Math.min(1, parseFloat(s) || 0)); } catch (e) {}
+    return 1;
+  }
+  function savedMute() { try { return localStorage.getItem(MUTEK) === "1"; } catch (e) { return false; } }
+  function applyVol(v) { if (v) { v.volume = savedVol(); v.muted = savedMute(); } syncVolUI(); }
+  function setVol(x, unmute) {
+    const v = media(); if (!v) return;
+    v.volume = Math.max(0, Math.min(1, x));
+    if (unmute) v.muted = false;
+    try { localStorage.setItem(VOLK, String(v.volume)); } catch (e) {}
+    syncVolUI();
+  }
+  function toggleMute() {
+    const v = media(); if (!v) return;
+    v.muted = !v.muted;
+    try { localStorage.setItem(MUTEK, v.muted ? "1" : "0"); } catch (e) {}
+    syncVolUI();
+  }
+  function syncVolUI() {
+    const s = $("#pVol"); if (!s) return;
+    const v = media();
+    const val = v ? (v.muted ? 0 : v.volume) : savedVol();
+    const pct = Math.round((val || 0) * 100);
+    s.value = pct;
+    s.style.backgroundSize = pct + "% 100%";
+    s.disabled = !v;
+    const m = $("#pMute"); if (!m) return;
+    const off = v ? (v.muted || pct === 0) : pct === 0;
+    m.textContent = off ? "🔇" : pct < 55 ? "🔉" : "🔊";
+  }
+
+  function faT(s) {
+    if (!isFinite(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60);
+    const r = Math.floor(s % 60);
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+  function tickT() {
+    const dur = mDur(); if (!dur) return;
+    const cur = mTime();
+    const pct = (cur / dur) * 100;
+    const seek = $("#pSeek");
+    if (seek) { seek.value = pct; seek.style.backgroundSize = pct + "% 8px, 100% 8px"; }
+    const time = $("#pTime");
+    if (time) time.textContent = faT(cur) + " / " + faT(dur);
+  }
+  function bindVideo(v) {
+    v.addEventListener("loadedmetadata", () => { const s = $("#pSeek"); if (s && v.duration && isFinite(v.duration)) s.max = 100; tickT(); });
+    v.addEventListener("timeupdate", tickT);
+    v.addEventListener("durationchange", () => { const s = $("#pSeek"); if (s && v.duration && isFinite(v.duration)) s.max = 100; });
+    v.addEventListener("playing", () => { const p = $("#pPlay"); if (p) p.textContent = "⏸"; wakeUI(); });
+    v.addEventListener("pause", () => { const p = $("#pPlay"); if (p) p.textContent = "▶"; wakeUI(); });
+    v.addEventListener("ended", () => { const p = $("#pPlay"); if (p) p.textContent = "↻"; });
+    v.addEventListener("volumechange", syncVolUI);
+    v.addEventListener("error", () => {
+      const t = $("#pTime");
+      if (t) t.textContent = "پخش نشد";
+      showMsg("مرورگر این فایل را پخش نکرد. لینک را در VLC یا پلیر دیگری باز کن، یا از دکمهٔ «پخش در برنامه» استفاده کن.");
+    });
+  }
+  function showMsg(html) {
+    const m = $("#pmsg"); if (!m) return;
+    m.innerHTML = html;
+    m.classList.add("on");
+    m.hidden = false;
+  }
+  function closeOldVideo() {
+    MP = null; MPEL = null;
+    $("#player").classList.remove("mkv");
+    const scr = $("#pscr");
+    const old = scr.querySelector("video, movi-player");
+    if (old) { try { old.pause(); } catch (_) {} try { old.removeAttribute("src"); } catch (_) {} try { old.load(); } catch (_) {} old.remove(); }
+  }
+  function isMkv(src) { return /\.mkv(\?|$)/i.test(String(src || "")); }
+  function mountVideo(src) {
+    closeOldVideo();
+    const scr = $("#pscr");
+    const ui = $("#pui");
+    if (isMkv(src)) {
+      PV = null;
+      // mkv keeps only our top bar; the player has its own control bar
+      if (ui) ui.style.display = "";
+      $("#player").classList.add("mkv");
+      const mp = document.createElement("movi-player");
+      mp.setAttribute("src", src);
+      mp.setAttribute("controls", "");
+      mp.setAttribute("autoplay", "");
+      mp.style.width = "100%";
+      mp.style.height = "100%";
+      scr.appendChild(mp);
+      MPEL = mp;
+      $("#player").classList.add("on");
+      // the element itself is media-like: currentTime, duration, volume, play/pause
+      MP = mp;
+      applyVol(MP);
+      applyZoom();
+      // the mkv player needs an explicit start once it knows the duration
+      let startTries = 0;
+      const startIt = () => {
+        if (!mp.isConnected) return;
+        if (mp.duration) {
+          try { const q = mp.play(); if (q && q.catch) q.catch(() => {}); } catch (e) {}
+          return;
+        }
+        if (startTries++ < 60) setTimeout(startIt, 250);
+      };
+      startIt();
+      // load movi-player once
+      if (!window.__moviLoaded) {
+        window.__moviLoaded = true;
+        const s = document.createElement("script");
+        s.type = "module";
+        s.src = "https://cdn.jsdelivr.net/npm/movi-player/dist/element.js";
+        document.head.appendChild(s);
+      }
+      // pick the persian track first, and keep retrying until the player accepts it
+      const enableSubs = () => {
+        let attempts = 0;
+        const tryEnable = async () => {
+          let ok = false;
+          try {
+            const pt = mp.player;
+            const tracks = (pt && pt.getSubtitleTracks) ? pt.getSubtitleTracks() : [];
+            if (tracks && tracks.length) {
+              const faTrack = tracks.find((t) => /^(per|fas|fa|ایران)/i.test(String(t.language || "")) ||
+                /persian|farsi|فارسی/i.test(String(t.label || "")));
+              const track = faTrack || tracks[0];
+              const sel = mp.selectSubtitleTrack ? mp.selectSubtitleTrack(track.id) : pt.selectSubtitleTrack(track.id);
+              const res = await Promise.resolve(sel);
+              ok = res !== false;
+              if (!ok) {
+                const res2 = pt.selectSubtitleTrack ? await Promise.resolve(pt.selectSubtitleTrack(track.id)) : false;
+                ok = res2 !== false;
+              }
+            }
+          } catch (e) {}
+          if (!ok && attempts++ < 40) setTimeout(tryEnable, 500);
+        };
+        tryEnable();
+      };
+      enableSubs();
+      return;
+    }
+    if (ui) ui.style.display = "";
+    const v = document.createElement("video");
+    v.playsInline = true;
+    v.autoplay = true;
+    v.preload = "auto";
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.src = src;
+    const subUrl = params.get("s") || params.get("sub");
+    if (subUrl) {
+      const tr = document.createElement("track");
+      tr.kind = "subtitles";
+      tr.label = "زیرنویس";
+      tr.srclang = "fa";
+      tr.src = subUrl;
+      tr.default = true;
+      v.appendChild(tr);
+    }
+    PV = v;
+    applyVol(v);
+    scr.appendChild(v);
+    bindVideo(v);
+    $("#player").classList.add("on");
+    applyZoom();
+    wakeUI();
+    const go = () => v.play().catch(() => {});
+    v.addEventListener("loadedmetadata", go, { once: true });
+    v.addEventListener("canplay", go, { once: true });
+  }
+  function togglePlay() { mToggle(); }
+  function skip(sec) {
+    const dur = mDur(); if (!dur) return;
+    mSeek(Math.max(0, Math.min(dur - 0.5, mTime() + sec)));
+    wakeUI(); tickT();
+  }
+  function wakeUI() {
+    const ui = $("#pui"); if (!ui) return;
+    ui.classList.remove("hid");
+    clearTimeout(uiTimer);
+    uiTimer = setTimeout(() => { const m = media(); if (m && !m.paused) ui.classList.add("hid"); }, 3200);
+  }
+  function flipUI() { const ui = $("#pui"); if (!ui) return true; ui.classList.toggle("hid"); return !ui.classList.contains("hid"); }
+
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function toggleFull() {
+    const el = $("#player"), v = PV;
+    if (fsElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) exit.call(document);
+      return;
+    }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) {
+      const p = req.call(el);
+      if (p && p.catch) p.catch(() => { if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen(); });
+      return;
+    }
+    if (v && v.webkitEnterFullscreen) { v.webkitEnterFullscreen(); return; }
+  }
+
+  function closePlayer() {
+    closeOldVideo(); PV = null;
+    if (fsElement()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) ex.call(document); }
+    $("#player").classList.remove("on");
+    if (params.get("from") === "app") history.back();
+    else if (!isNaN(itemIndex)) location.href = "details.html?i=" + itemIndex;
+    else history.back();
+  }
+
+  // wire UI
+  const pPlay = $("#pPlay"); if (pPlay) pPlay.onclick = togglePlay;
+  const pB10 = $("#pB10"); if (pB10) pB10.onclick = () => skip(-10);
+  const pF10 = $("#pF10"); if (pF10) pF10.onclick = () => skip(10);
+  const pSeek = $("#pSeek");
+  if (pSeek) pSeek.oninput = (e) => {
+    const dur = mDur(); if (!dur) return;
+    mSeek((+e.target.value / 100) * dur);
+    wakeUI();
+  };
+  const pVol = $("#pVol"); if (pVol) pVol.oninput = (e) => setVol((+e.target.value) / 100, true);
+  const pMute = $("#pMute"); if (pMute) pMute.onclick = toggleMute;
+  const pFull = $("#pFull"); if (pFull) pFull.onclick = toggleFull;
+  const pClose = $("#pClose"); if (pClose) pClose.onclick = closePlayer;
+  const pPip = $("#pPip");
+  if (pPip) pPip.onclick = async () => {
+    const v = PV; if (!v) return;
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await v.requestPictureInPicture();
+    } catch (e) { /* ignore */ }
+  };
+  const pVlc = $("#pVlc");
+  if (pVlc) pVlc.onclick = () => {
+    if (!videoUrl) return;
+    if (hasNative()) location.href = videoUrl;
+    else window.open(videoUrl, "_blank", "noopener");
+  };
+  const pNative = $("#pnative");
+  if (pNative) {
+    pNative.hidden = !hasNative();
+    if (hasNative()) pNative.onclick = () => {
+      try { if (PV) PV.pause(); } catch (_) {}
+      try { if (MP) MP.pause(); } catch (_) {}
+      window.Android.playVideo(videoUrl);
+    };
+  }
+
+  ["mousemove", "touchstart"].forEach((ev) => {
+    const pl = $("#player");
+    if (pl) pl.addEventListener(ev, () => wakeUI(), { passive: true });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (!$("#player").classList.contains("on")) return;
+    wakeUI();
+    if (!media()) return;
+    const k = e.key;
+    const a = document.activeElement;
+    const tn = a && a.tagName;
+    if (tn === "INPUT" || tn === "SELECT" || tn === "TEXTAREA") {
+      if (tn === "INPUT" && (k === "Enter" || k === " ")) { e.preventDefault(); togglePlay(); }
+      return;
+    }
+    if (a && $("#player").contains(a) && /^(BUTTON|A|SUMMARY|LABEL)$/.test(tn) && (k === "Enter" || k === " ")) return;
+    if (k === "Enter" || k === " ") { e.preventDefault(); togglePlay(); }
+    else if (k === "ArrowLeft") { e.preventDefault(); skip(-10); }
+    else if (k === "ArrowRight") { e.preventDefault(); skip(10); }
+    else if (k === "ArrowUp") { e.preventDefault(); setVol(mVolume() + 0.1, true); }
+    else if (k === "ArrowDown") { e.preventDefault(); setVol(mVolume() - 0.1, true); }
+    else if (k === "m" || k === "M") toggleMute();
+    else if (k === "f" || k === "F") toggleFull();
+    else if (k === "Home") { e.preventDefault(); mSeek(0); }
+    else if (k === "End") { e.preventDefault(); mSeek(mDur() - 1); }
+  });
+
+  // ---------- gestures: seek / volume / brightness / pinch zoom / tap to hide ----------
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ZKEY = "zc_zoom", BKEY = "zc_bright";
+  let zoom = 1, bright = 1;
+  try { zoom = clampN(parseFloat(localStorage.getItem(ZKEY)) || 1, 1, 3); } catch (e) {}
+  try { bright = clampN(parseFloat(localStorage.getItem(BKEY)) || 1, 0.15, 1); } catch (e) {}
+
+  const gdim = $("#gdim"), hud = $("#hud"), hudIcon = $("#hudIcon"), hudText = $("#hudText");
+  let hudTimer = 0;
+  function hudShow(icon, text) {
+    if (!hud) return;
+    if (hudIcon) hudIcon.textContent = icon;
+    if (hudText) hudText.textContent = text;
+    hud.classList.add("on");
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => hud.classList.remove("on"), 900);
+  }
+  function applyZoom() {
+    const el = PV || MPEL;
+    if (!el) return;
+    el.style.transform = zoom === 1 ? "" : "scale(" + zoom + ")";
+  }
+  function setZoom(z) {
+    zoom = clampN(z, 1, 3);
+    try { localStorage.setItem(ZKEY, String(zoom)); } catch (e) {}
+    applyZoom();
+    hudShow("🔍", "اندازه " + zoom.toFixed(1) + "×");
+  }
+  function applyBright() {
+    if (gdim) gdim.style.opacity = String(Math.round((1 - bright) * 100) / 100);
+  }
+  function setBright(b) {
+    bright = clampN(b, 0.15, 1);
+    try { localStorage.setItem(BKEY, String(bright)); } catch (e) {}
+    applyBright();
+  }
+  const zoomBtn = $("#pZoom");
+  if (zoomBtn) zoomBtn.onclick = () => {
+    const steps = [1, 1.5, 2, 3];
+    setZoom(steps.find((s) => s > zoom + 0.01) || 1);
+    wakeUI();
+  };
+  applyBright();
+
+  const scrEl = $("#pscr");
+  const uiEl = $("#pui");
+  let gx = 0, gy = 0, gt = 0, gMode = "", gStart = 0, gVol0 = 1, gBright0 = 1, gMoved = false, gPinch = 0, gZoom0 = 1;
+  const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
+  function gStartEvt(e) {
+    if (!media() || !scrEl) return;
+    if (e.touches.length === 2) {
+      gMode = "pinch";
+      gPinch = touchDist(e.touches);
+      gZoom0 = zoom;
+      gMoved = true;
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    gx = t.clientX; gy = t.clientY; gt = Date.now();
+    gMode = ""; gMoved = false;
+  }
+  function gMoveEvt(e) {
+    if (!media() || !scrEl || !gMode && !e.touches.length) return;
+    if (gMode === "pinch") {
+      if (e.touches.length < 2 || !gPinch) return;
+      e.preventDefault();
+      setZoom(gZoom0 * (touchDist(e.touches) / gPinch));
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - gx, dy = t.clientY - gy;
+    if (!gMode) {
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      gMoved = true;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        gMode = "seek";
+        gStart = mTime();
+      } else {
+        gMode = t.clientX > scrEl.clientWidth / 2 ? "vol" : "bright";
+        gVol0 = mVolume();
+        gBright0 = bright;
+      }
+    }
+    e.preventDefault();
+    if (gMode === "seek") {
+      const dur = mDur();
+      if (!dur) return;
+      const target = clampN(gStart + (dx / scrEl.clientWidth) * Math.min(dur, 240), 0, dur - 0.4);
+      mSeek(target);
+      hudShow(dx > 0 ? "⏩" : "⏪", faT(target) + " / " + faT(dur));
+    } else if (gMode === "vol") {
+      const v = clampN(gVol0 - dy / (scrEl.clientHeight * 0.7), 0, 1);
+      setVol(v, true);
+      hudShow(v === 0 ? "🔇" : "🔊", "صدا " + Math.round(v * 100) + "٪");
+    } else if (gMode === "bright") {
+      const b = clampN(gBright0 - dy / (scrEl.clientHeight * 0.7), 0.15, 1);
+      setBright(b);
+      hudShow("☀", "نور " + Math.round((b - 0.15) / 0.85 * 100) + "٪");
+    }
+  }
+  function gEndEvt(e) {
+    if (!media()) return;
+    if (gMode === "pinch") { gMode = ""; gMoved = false; return; }
+    if (!gMoved && Date.now() - gt < 320 && (!e.touches || e.touches.length === 0)) {
+      if (uiEl) {
+        uiEl.classList.toggle("hid");
+        clearTimeout(uiTimer);
+        if (!uiEl.classList.contains("hid")) wakeUI();
+      }
+      if (!PV && MPEL) {
+        // mkv: hide or show the player's own control bar
+        if (MPEL.hasAttribute("controls")) MPEL.removeAttribute("controls");
+        else MPEL.setAttribute("controls", "");
+      }
+    } else if (gMode === "seek") {
+      tickT();
+      wakeUI();
+    } else if (gMode) {
+      wakeUI();
+    }
+    gMode = ""; gMoved = false;
+  }
+  if (scrEl) {
+    // capture phase: the mkv player keeps its controls in a shadow tree
+    scrEl.addEventListener("touchstart", gStartEvt, { passive: true, capture: true });
+    scrEl.addEventListener("touchmove", gMoveEvt, { passive: false, capture: true });
+    scrEl.addEventListener("touchend", gEndEvt, { passive: true, capture: true });
+    scrEl.addEventListener("touchcancel", gEndEvt, { passive: true, capture: true });
+    scrEl.addEventListener("click", (e) => {
+      if (e.pointerType === "touch") return;
+      if (e.target.tagName === "VIDEO" || e.target.tagName === "MOVI-PLAYER") gEndEvt({ touches: [] });
+    });
+  }
+
+  if (videoUrl) mountVideo(videoUrl);
+})();
+
+===== END: site/watch.js =====
+
+===== FILE: site/lib.js =====
+
+// Shared helpers for index/app pages (app.js) and the mobile app UI (app-ui.js).
+// One copy only: both pages load this file before their own script.
+(() => {
+  "use strict";
+  const LIB = (window.LIB = window.LIB || {});
+  const META = window.LIB_META || {};
+
+  LIB.TYPES = META.types || ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
+
+  LIB.fa = (n, d) => Number(n).toLocaleString("fa-IR", d ? { minimumFractionDigits: d, maximumFractionDigits: d } : undefined);
+
+  LIB.esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  LIB.POSTER = "https://wsrv.nl/?url=image.tmdb.org/t/p/w342";
+  LIB.POSTER_DIRECT = "https://image.tmdb.org/t/p/w342";
+  LIB.BACKDROP = "https://wsrv.nl/?url=image.tmdb.org/t/p/w1280";
+  LIB.BACKDROP_DIRECT = "https://image.tmdb.org/t/p/w1280";
+
+  // A poster is either a TMDB path ("/abc.jpg") or a full URL from another
+  // source (the source site's own cover), so full URLs are used as they are.
+  const fullUrl = (p) => /^https?:\/\//i.test(String(p || ""));
+
+  // tmdb blocks some networks, so the resize proxy comes first
+  LIB.posterUrl = (p, w) =>
+    !p ? "" : fullUrl(p) ? p : "https://wsrv.nl/?url=image.tmdb.org/t/p/w" + (w || 342) + p + "&w=" + (w || 342) + "&output=webp";
+  LIB.posterDirect = (p, w) => (!p ? "" : fullUrl(p) ? p : "https://image.tmdb.org/t/p/w" + (w || 342) + p);
+
+  LIB.norm = function (s) {
+    return String(s)
+      .toLowerCase()
+      .replace(/[يى]/g, "ی")
+      .replace(/ك/g, "ک")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ؤ/g, "و")
+      .replace(/ئ/g, "ی")
+      .replace(/[‌\u200e\u200f\u064b-\u065f\u0670]/g, " ")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
+  // search text for one index row: title + persian title
+  LIB.normRow = (row) => LIB.norm(row[0]) + (row[1] ? " " + row[1] : "");
+
+  LIB.isPlayable = (u) => /\.(mp4|mkv|webm|m4v|mov|ts|m3u8)(\?|$)/i.test(String(u));
+
+  // Keep dubbed and subtitled versions apart. `rec.dub` holds the dubbed
+  // links, so the arrays are compared by identity.
+  LIB.splitPlay = function (links, dubLinks) {
+    const dubSet = new Set(dubLinks || []);
+    const p = links.filter((l) => LIB.isPlayable(l[0]));
+    const isSub = (l) => l[2] === "soft" || l[2] === "hard";
+    const isDub = (l) => dubSet.has(l) || !!l[3];
+    return {
+      dub: p.filter(isDub),
+      sub: p.filter((l) => !isDub(l) && isSub(l)),
+      other: p.filter((l) => !isDub(l) && !isSub(l)),
+    };
+  };
+
+  LIB.SUB_LABEL = { soft: "softsub", hard: "hardsub", nosub: "بدون زیرنویس" };
+
+  LIB.watchUrl = function (url, title, i, fromApp) {
+    let h = "watch.html?u=" + encodeURIComponent(url) + "&title=" + encodeURIComponent(title || "");
+    if (i != null && i !== "") h += "&i=" + encodeURIComponent(i);
+    if (fromApp) h += "&from=app";
+    return h;
+  };
+
+  // shards are plain scripts: shards-N.js calls window.LIB_SHARD
+  const shards = (LIB.shards = {});
+  window.LIB_SHARD = (n, data) => { shards[n] = data; };
+  LIB.loadShard = function (n) {
+    if (shards[n]) return Promise.resolve(shards[n]);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "shards-" + n + ".js";
+      s.onload = () => (shards[n] ? resolve(shards[n]) : reject(new Error("empty shard")));
+      s.onerror = () => reject(new Error("shard " + n));
+      document.head.appendChild(s);
+    });
+  };
+
+  LIB.copyText = function (text) {
+    const legacy = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(legacy);
+    }
+    legacy();
+    return Promise.resolve();
+  };
+})();
+
+===== END: site/lib.js =====
+
+===== FILE: auto_update.ps1 =====
+
+# Automatic update for Windows Task Scheduler. Needs only PowerShell and Node.js
+# (no bash, no bun, no app folder from any other program).
+#   powershell -NoProfile -ExecutionPolicy Bypass -File auto_update.ps1
+#   ... -Full        also run the slow full source crawl (weekly)
+#   ... -NoDeploy    build only, do not publish (test run)
+# Every step writes to update.log. A failed step is logged and the run continues,
+# except the site build: if it fails the deploy is skipped. Exit code 1 on any failure.
+
+param(
+  [switch]$Full,
+  [switch]$NoDeploy
+)
+
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $root
+$log = Join-Path $root "update.log"
+$lock = Join-Path $root ".update.lock"
+$failures = 0
+$locked = $false
+
+function Write-Log([string]$msg) {
+  $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+  try {
+    Add-Content -Path $log -Value ($stamp + " " + $msg) -Encoding utf8 -ErrorAction Stop
+  } catch {
+    # Last resort: Windows event log, so a broken update.log is still visible.
+    try {
+      Write-EventLog -LogName Application -Source "Application" -EventId 9001 `
+        -EntryType Warning -Message ("MyLibrary update: " + $msg)
+    } catch { }
+  }
+}
+
+function Test-Node {
+  $candidates = @(
+    (Join-Path $env:ProgramFiles "nodejs\node.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "nodejs\node.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\nodejs\node.exe"),
+    (Join-Path $env:ProgramFiles "node\node.exe")
+  )
+  foreach ($c in $candidates) {
+    if ($c -and (Test-Path $c)) { return $c }
+  }
+  $cmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  return $null
+}
+
+function Find-Wrangler {
+  $dirs = @(
+    (Join-Path $env:APPDATA "npm\node_modules\wrangler\bin\wrangler.js"),
+    (Join-Path $env:ProgramFiles "nodejs\node_modules\wrangler\bin\wrangler.js")
+  )
+  foreach ($d in $dirs) { if ($d -and (Test-Path $d)) { return $d } }
+  return $null
+}
+
+# Runs one command and copies its output into update.log. Returns the exit code.
+function Invoke-Step([string]$label, [string]$exe, [string[]]$argv) {
+  Write-Log ("== " + $label + " ==")
+  $out = & $exe @argv 2>&1
+  $code = $LASTEXITCODE
+  if ($null -ne $out) {
+    $out | ForEach-Object { [string]$_ } |
+      Where-Object { $_ -ne "System.Management.Automation.RemoteException" } |
+      Add-Content -Path $log -Encoding utf8 -ErrorAction SilentlyContinue
+  }
+  if ($code -ne 0) {
+    Write-Log ("!! FAILED: " + $label + " (exit " + $code + ")")
+  }
+  return $code
+}
+
+try {
+  # ---------- single run at a time ----------
+  if (Test-Path $lock) {
+    $oldPid = 0
+    try { $oldPid = [int](Get-Content $lock -ErrorAction Stop | Select-Object -First 1) } catch { }
+    $alive = $false
+    if ($oldPid -gt 0) {
+      $alive = [bool](Get-Process -Id $oldPid -ErrorAction SilentlyContinue)
+    }
+    if ($alive) {
+      Write-Log ("already running (pid " + $oldPid + "), skipped")
+      exit 0
+    }
+    Remove-Item $lock -Force -ErrorAction SilentlyContinue
+  }
+  Set-Content -Path $lock -Value $PID -Encoding ascii
+  $locked = $true
+
+  Write-Log ("===== start (FULL=" + [int]$Full.IsPresent + ", deploy=" + [int](-not $NoDeploy.IsPresent) + ") =====")
+
+  $node = Test-Node
+  if (-not $node) {
+    Write-Log "!! FAILED: Node.js not found. Install it from https://nodejs.org and run again."
+    exit 2
+  }
+  Write-Log ("node: " + $node)
+
+  # ---------- TMDB key ----------
+  if (-not $env:TMDB_KEY) {
+    $keyFile = Join-Path $root ".tmdb_key"
+    if (Test-Path $keyFile) {
+      $env:TMDB_KEY = ((Get-Content $keyFile -Raw) -replace "\s", "")
+    }
+  }
+  $env:TMDB_PROXY = if ($env:TMDB_PROXY) { $env:TMDB_PROXY } else { "" }
+  # Node.js honours HTTP(S)_PROXY for fetch when this is set (needed with a local VPN).
+  if ($env:TMDB_PROXY) {
+    $env:HTTPS_PROXY = $env:TMDB_PROXY
+    $env:HTTP_PROXY = $env:TMDB_PROXY
+    $env:NODE_USE_ENV_PROXY = "1"
+  }
+  $env:TMDB_LANG = if ($env:TMDB_LANG) { $env:TMDB_LANG } else { "fa-IR" }
+
+  # ---------- sources ----------
+  if ($Full) {
+    foreach ($s in @("scrape_zardfilm.js", "scrape_f2mland.js")) {
+      if (Test-Path $s) {
+        if ((Invoke-Step $s $node @($s)) -ne 0) { $failures++ }
+      } else {
+        Write-Log ("!! missing script: " + $s)
+        $failures++
+      }
+    }
+  } else {
+    Write-Log "== full scrape skipped (quick run) =="
+  }
+
+  if ((Invoke-Step "refresh_f2mland.js (new titles, dub/hsub/imdb)" $node @("refresh_f2mland.js")) -ne 0) { $failures++ }
+
+  # A full run also opens posts one by one for covers that the listing does not have.
+  $env:POSTER_FETCH_MAX = if ($Full) { "2000" } else { "200" }
+  if (Test-Path "enrich_posters.js") {
+    if ((Invoke-Step "enrich_posters.js (covers from the source)" $node @("enrich_posters.js")) -ne 0) { $failures++ }
+  }
+
+  # ---------- metadata ----------
+  # TMDB is blocked on some networks. Probe first, so a blocked network cannot
+  # make the enriched scripts hang for hours. Skipped metadata is not a failure.
+  $tmdbOk = $false
+  if (-not $env:TMDB_KEY) {
+    Write-Log "!! no TMDB key in .tmdb_key, metadata skipped"
+  } elseif (-not (Test-Path "tmdb_check.js")) {
+    Write-Log "!! tmdb_check.js missing, metadata skipped"
+  } else {
+    $probe = & $node "tmdb_check.js" 2>&1
+    Write-Log ("tmdb probe: " + ([string]($probe | Select-Object -Last 1)))
+    if ($LASTEXITCODE -eq 0) { $tmdbOk = $true }
+  }
+  if ($tmdbOk) {
+    foreach ($s in @("enrich_tmdb.js", "backfill_region.js", "enrich_trending.js")) {
+      if (Test-Path $s) {
+        if ((Invoke-Step $s $node @($s)) -ne 0) { $failures++ }
+      }
+    }
+  } else {
+    Write-Log "== tmdb enrichment skipped (api not reachable) =="
+  }
+
+  # ---------- build (must pass before deploy) ----------
+  $buildCode = Invoke-Step "build_site.js" $node @("build_site.js")
+  if ($buildCode -ne 0) {
+    $failures++
+    Write-Log "!! build failed, deploy skipped"
+  } elseif ($NoDeploy) {
+    Write-Log "== deploy skipped (-NoDeploy) =="
+  } else {
+    $wrangler = Find-Wrangler
+    if (-not $wrangler) {
+      Write-Log "!! FAILED: wrangler not found. Run: npm install -g wrangler"
+      $failures++
+    } else {
+      if ((Invoke-Step "deploy" $node @($wrangler, "pages", "deploy", "site", "--project-name", "mylib-site")) -ne 0) {
+        $failures++
+      }
+    }
+  }
+
+} catch {
+  Write-Log ("!! FAILED: unexpected error: " + $_.Exception.Message)
+  if ($_.InvocationInfo -and $_.InvocationInfo.ScriptLineNumber) {
+    Write-Log ("!! at line " + $_.InvocationInfo.ScriptLineNumber)
+  }
+  $failures++
+} finally {
+  Write-Log ("===== end (full=" + [int]$Full.IsPresent + ", failures=" + $failures + ") =====")
+  # keep the log small
+  try {
+    $lines = Get-Content $log -ErrorAction Stop
+    if ($lines.Count -gt 8000) {
+      $lines | Select-Object -Last 6000 | Set-Content $log -Encoding utf8
+    }
+  } catch { }
+  if ($locked) { Remove-Item $lock -Force -ErrorAction SilentlyContinue }
+}
+
+if ($failures -gt 0) { exit 1 }
+exit 0
+
+===== END: auto_update.ps1 =====
+
+===== FILE: .github/workflows/update.yml =====
+
+name: Auto update library
+
+on:
+  schedule:
+    - cron: "0 3 * * 1-6"   # quick refresh, Monday-Saturday 03:00 UTC
+    - cron: "0 2 * * 0"     # full source crawl, Sunday 02:00 UTC
+  push:
+    paths:
+      - ".github/workflows/update.yml"
+  workflow_dispatch:        # manual run
+
+concurrency:
+  group: library-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install wrangler
+        run: npm install -g wrangler
+
+      - name: Refresh sources and deploy
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          TMDB_PROXY: ""
+          BUILD_APK: "0"
+          QUICK: ${{ github.event.schedule == '0 2 * * 0' && '0' || '1' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "mode: QUICK=$QUICK"
+          bash update_sources.sh
+
+===== END: .github/workflows/update.yml =====
+

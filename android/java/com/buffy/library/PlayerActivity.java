@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.MediaController;
+import android.widget.Toast;
 import android.widget.VideoView;
 
 public class PlayerActivity extends Activity {
@@ -33,7 +34,7 @@ public class PlayerActivity extends Activity {
         hideSystemUi();
 
         String url = getIntent().getStringExtra("url");
-        if (url == null) { finish(); return; }
+        if (url == null || url.trim().isEmpty()) { finish(); return; }
 
         MediaController mc = new MediaController(this);
         mc.setAnchorView(vv);
@@ -43,7 +44,16 @@ public class PlayerActivity extends Activity {
             public void onPrepared(android.media.MediaPlayer mp) { vv.start(); }
         });
         vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
-            public boolean onError(android.media.MediaPlayer mp, int what, int extra) { finish(); return true; }
+            public boolean onError(android.media.MediaPlayer mp, int what, int extra) {
+                Toast.makeText(PlayerActivity.this,
+                        "پخش در پلیر داخلی ممکن نشد. از پخش در برنامه یا VLC استفاده کن.",
+                        Toast.LENGTH_LONG).show();
+                finish();
+                return true;
+            }
+        });
+        vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+            public void onCompletion(android.media.MediaPlayer mp) { }
         });
     }
 

@@ -97,4 +97,16 @@ function extractDownloads(html) {
   return out;
 }
 
-module.exports = { IGNORE_HOSTS, MEDIA_RE, sleep, fetchText, extractTitle, hostOf, isIgnored, extractDownloads };
+// Pages that returned a captcha or a dead page when last checked.
+// check_dead_f2mland.js writes this list; the crawlers skip these URLs.
+function loadDeadSet(file = 'f2mland_dead.json') {
+  try {
+    const fs = require('fs');
+    if (!fs.existsSync(file)) return new Set();
+    return new Set(JSON.parse(fs.readFileSync(file, 'utf8')).map((e) => e.url));
+  } catch {
+    return new Set();
+  }
+}
+
+module.exports = { IGNORE_HOSTS, MEDIA_RE, sleep, fetchText, extractTitle, hostOf, isIgnored, extractDownloads, loadDeadSet };

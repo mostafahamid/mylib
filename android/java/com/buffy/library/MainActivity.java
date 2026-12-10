@@ -188,10 +188,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void playVideo(String url) {
             // Prefer an external player (VLC etc.) so embedded subtitles work.
+            // Pick a MIME type by extension so the system/VLC picks the right decoder.
+            String mime = mimeFor(url);
             Uri uri = Uri.parse(url);
             Intent vlc = new Intent(Intent.ACTION_VIEW);
             vlc.setPackage("org.videolan.vlc");
-            vlc.setDataAndType(uri, "video/*");
+            vlc.setDataAndType(uri, mime);
             vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 startActivity(vlc);
@@ -200,7 +202,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
             Intent any = new Intent(Intent.ACTION_VIEW, uri);
-            any.setDataAndType(uri, "video/*");
+            any.setDataAndType(uri, mime);
             any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 if (getPackageManager().resolveActivity(any, 0) != null) {
@@ -213,6 +215,18 @@ public class MainActivity extends Activity {
             Intent i = new Intent(MainActivity.this, PlayerActivity.class);
             i.putExtra("url", url);
             startActivity(i);
+        }
+
+        private String mimeFor(String url) {
+            String l = (url == null ? "" : url).toLowerCase();
+            if (l.contains(".mkv")) return "video/x-matroska";
+            if (l.contains(".mp4")) return "video/mp4";
+            if (l.contains(".webm")) return "video/webm";
+            if (l.contains(".m4v")) return "video/x-m4v";
+            if (l.contains(".mov")) return "video/quicktime";
+            if (l.contains(".ts")) return "video/mp2ts";
+            if (l.contains(".m3u8")) return "application/x-mpegURL";
+            return "video/*";
         }
 
         @JavascriptInterface
