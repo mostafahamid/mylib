@@ -1216,9 +1216,12 @@
     wrap.className = "feat-carousel-wrap";
     const carousel = document.createElement("div");
     carousel.className = "feat-carousel";
+    const activeIndex = featIndex % FEATURED.length;
+    let activeCard = null;
     FEATURED.forEach((it, k) => {
       const card = document.createElement("div");
-      card.className = "feat-card" + (k === featIndex % FEATURED.length ? " active" : "");
+      card.className = "feat-card" + (k === activeIndex ? " active" : "");
+      if (k === activeIndex) activeCard = card;
       card.addEventListener("click", () => {
         featIndex = k;
         renderFeatured();
@@ -1285,6 +1288,12 @@
       dots.appendChild(d);
     });
     featuredBox.appendChild(dots);
+
+    if (activeCard) {
+      const track = carousel.getBoundingClientRect();
+      const box = activeCard.getBoundingClientRect();
+      carousel.scrollLeft += (box.left - track.left) - (carousel.clientWidth - box.width) / 2;
+    }
   }
   if (DETAIL_MODE) {
     featuredBox.hidden = true;
