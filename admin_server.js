@@ -142,6 +142,23 @@ function metaFor(entry) {
   const year = yearOf(entry.title);
   return idx.exact.get(`${media}:${name}:${year}`) || idx.exact.get(`${media}:${name}:0`) || idx.loose.get(name) || null;
 }
+
+// Covers from the source site, used when TMDB has none (enrich_posters.js).
+let coverCache = null;
+let coverMtime = 0;
+function covers() {
+  try {
+    const file = path.join(ROOT, "posters.json");
+    const st = fs.statSync(file);
+    if (!coverCache || st.mtimeMs !== coverMtime) {
+      coverCache = JSON.parse(fs.readFileSync(file, "utf8"));
+      coverMtime = st.mtimeMs;
+    }
+    return coverCache;
+  } catch (_) {
+    return {};
+  }
+}
 function num(v) {
   return typeof v === "number" ? v : 0;
 }
@@ -165,7 +182,9 @@ function view(entry) {
     links: downloads.length,
     firstLink: downloads[0] ? downloads[0].url : "",
     qualities: [...new Set(downloads.map((d) => (d.quality || "").trim()).filter(Boolean))].slice(0, 6),
-    poster: meta && meta.p ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w342" + meta.p + "&w=342&output=webp" : "",
+    poster: meta && meta.p
+      ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w342" + meta.p + "&w=342&output=webp"
+      : covers()[entry.url] || "",
     rating: meta ? Math.round(num(meta.r) * 10) / 10 : 0,
     overview: meta ? String(meta.ov || "").slice(0, 220) : "",
     titleEn: meta && meta.on ? meta.on : "",

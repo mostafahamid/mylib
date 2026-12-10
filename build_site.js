@@ -246,8 +246,14 @@ function fixUrl(u) {
   return String(u || "").replace(/&#0*38;|&amp;/g, "&").replace(/&#0*0?39;|&#8217;/g, "'").trim();
 }
 
+// Covers for titles TMDB does not have, taken from the source post (enrich_posters.js).
+let posters = {};
+try {
+  posters = JSON.parse(fs.readFileSync("posters.json", "utf8"));
+} catch (_) {}
+
 const recs = new Map();
-function push(title, type, links, tfa) {
+function push(title, type, links, tfa, img) {
   const key = title.toLowerCase();
   let r = recs.get(key);
   if (!r) {
@@ -255,6 +261,7 @@ function push(title, type, links, tfa) {
     recs.set(key, r);
   }
   if (!r.tfa && tfa) r.tfa = tfa;
+  if (!r.post && img) r.post = img;
   for (const raw of links) {
     const l = { ...raw, u: fixUrl(raw.u) };
     if (!l.u) continue;
@@ -275,7 +282,7 @@ for (const x of f2m) {
     .filter((d) => d && d.url)
     .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
   // Persian name from the source, used only when the page title has no Persian
-  push(c.title, type, links, String(x.title_fa || "").trim());
+  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "");
 }
 
 // ---- source 2: zardfilm ----
@@ -292,7 +299,7 @@ for (const x of zf) {
     l: typeof u === "string" ? "" : (u.label || "").trim(),
     s: 1,
   }));
-  push(c.title, type, links);
+  push(c.title, type, links, "", posters[x.url] || "");
 }
 
 // ---- attach TMDB metadata (optional, built by enrich_tmdb.js) ----
@@ -449,7 +456,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       f,
       shown.length,
       shardNo,
-      (r.tm && r.tm.p) || "",
+      (r.tm && r.tm.p) || r.post || "",
       r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
       r.catMask || 0,
       r.specialMask || 0,

@@ -131,6 +131,12 @@ try {
 
   if ((Invoke-Step "refresh_f2mland.js (new titles, dub/hsub/imdb)" $node @("refresh_f2mland.js")) -ne 0) { $failures++ }
 
+  # A full run also opens posts one by one for covers that the listing does not have.
+  $env:POSTER_FETCH_MAX = if ($Full) { "2000" } else { "200" }
+  if (Test-Path "enrich_posters.js") {
+    if ((Invoke-Step "enrich_posters.js (covers from the source)" $node @("enrich_posters.js")) -ne 0) { $failures++ }
+  }
+
   # ---------- metadata ----------
   # TMDB is blocked on some networks. Probe first, so a blocked network cannot
   # make the enriched scripts hang for hours. Skipped metadata is not a failure.

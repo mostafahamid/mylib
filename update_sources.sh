@@ -19,6 +19,9 @@ fi
 echo "== quick update (new titles + dub/hardsub/imdb tags) =="
 bun refresh_f2mland.js || true
 
+echo "== covers for titles TMDB does not have =="
+POSTER_FETCH_MAX="${POSTER_FETCH_MAX:-200}" bun enrich_posters.js || true
+
 echo "== tmdb enrich (incremental) =="
 TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY:-http://127.0.0.1:10808}" bun enrich_tmdb.js || true
 TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY:-http://127.0.0.1:10808}" bun backfill_region.js || true
