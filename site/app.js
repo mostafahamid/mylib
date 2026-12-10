@@ -867,19 +867,21 @@
         name.textContent = ep ? `قسمت ${fa(ep)}` : "بدون شماره";
         row.appendChild(name);
 
+        const btns = document.createElement("div");
+        btns.className = "ep-btns";
         const playableEp = links.filter((l) => isPlayable(l[0]));
         if (playableEp.length) {
           const g = splitPlay(links);
-          if (g.dub.length) row.appendChild(playGroup("دوبله", g.dub, "dub"));
-          if (g.sub.length) row.appendChild(playGroup("زیرنویس‌دار", g.sub, "sub"));
-          if (g.other.length) row.appendChild(playGroup("سایر", g.other, ""));
+          if (g.dub.length) btns.appendChild(playGroup("دوبله", g.dub, "dub"));
+          if (g.sub.length) btns.appendChild(playGroup("زیرنویس‌دار", g.sub, "sub"));
+          if (g.other.length) btns.appendChild(playGroup("سایر", g.other, ""));
         } else if (hasNative() && links.length) {
           const nb = document.createElement("button");
           nb.type = "button";
           nb.className = "qbtn play";
           nb.textContent = "▶ برنامه";
           nb.addEventListener("click", () => playNative(links[0][0]));
-          row.appendChild(nb);
+          btns.appendChild(nb);
         }
 
         const qbox = document.createElement("div");
@@ -914,7 +916,8 @@
           qbox.appendChild(pair);
           all.push(url);
         }
-        row.appendChild(qbox);
+        btns.appendChild(qbox);
+        row.appendChild(btns);
 
         wrap.appendChild(row);
       }
