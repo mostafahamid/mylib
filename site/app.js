@@ -825,6 +825,13 @@
     return "زیرنویس: " + SUB_LABEL[[...kinds][0]];
   }
 
+  function epHref(url, season, ep) {
+    let href = LIB.watchUrl(url, current ? IDX[current.i][0] : "", current ? current.i : null);
+    if (season) href += "&s=" + encodeURIComponent(season);
+    if (ep) href += "&e=" + encodeURIComponent(ep);
+    return href;
+  }
+
   function renderSeasons(rec) {
     const frag = document.createDocumentFragment();
     const all = [];
@@ -842,92 +849,122 @@
 
     for (const [season, eps] of rec.s) {
       const det = document.createElement("details");
-      det.className = "season";
+      det.className = "acc-season";
       if (firstSeason) { det.open = true; firstSeason = false; }
 
+      const seasonLinks = [];
+      for (const [, ls] of eps) for (const l of ls) seasonLinks.push(l);
+      const qualities = [];
+      for (const l of seasonLinks) if (l[1] && !qualities.includes(l[1])) qualities.push(l[1]);
+      const hasDub = seasonLinks.some((l) => l[3]);
+      const subKinds = [...new Set(seasonLinks.map((l) => l[2]).filter((k) => k && k !== "nosub"))];
+      const complete = eps.every(([, ls]) => ls && ls.length);
+
       const sum = document.createElement("summary");
-      const sn = document.createElement("span");
-      sn.className = "sname";
-      sn.textContent = season === 0 ? "لینک بدون شمارهٔ قسمت" : `فصل ${fa(season)}`;
+      const head = document.createElement("span");
+      head.className = "acc-head";
+      const st = document.createElement("span");
+      st.className = "acc-title";
+      st.textContent = season === 0 ? "لینک بدون شمارهٔ قسمت" : `فصل ${fa(season)}`;
+      const badge = document.createElement("span");
+      badge.className = "acc-badge " + (complete ? "ok" : "soon");
+      badge.textContent = complete ? "کامل" : "در حال تکمیل";
+      head.append(st, badge);
+
+      const tail = document.createElement("span");
+      tail.className = "acc-tail";
       const sc = document.createElement("span");
-      sc.className = "scount";
+      sc.className = "acc-count";
       sc.textContent = `${fa(eps.length)} قسمت`;
-      sum.appendChild(sn);
-      sum.appendChild(sc);
-      const epPage = document.createElement("a");
-      epPage.className = "season-open";
-      epPage.href = "episodes.html?i=" + (current ? current.i : "") + "&s=" + season;
-      epPage.textContent = "صفحهٔ قسمت‌ها";
-      epPage.addEventListener("click", (e) => e.stopPropagation());
-      sum.appendChild(epPage);
+      tail.appendChild(sc);
+      if (current) {
+        const epPage = document.createElement("a");
+        epPage.className = "season-open";
+        epPage.href = "episodes.html?i=" + current.i + "&s=" + season;
+        epPage.textContent = "صفحهٔ قسمت‌ها";
+        epPage.addEventListener("click", (e) => e.stopPropagation());
+        tail.appendChild(epPage);
+      }
+      const chev = document.createElement("span");
+      chev.className = "acc-chev";
+      chev.setAttribute("aria-hidden", "true");
+      tail.appendChild(chev);
+      sum.append(head, tail);
       det.appendChild(sum);
 
-      const wrap = document.createElement("div");
-      wrap.className = "eps";
+      const body = document.createElement("div");
+      body.className = "acc-body";
+      const info = document.createElement("div");
+      info.className = "acc-info";
+      const pill = (label, value) => {
+        const p = document.createElement("span");
+        p.className = "acc-pill";
+        const b = document.createElement("b");
+        b.textContent = label;
+        p.append(b, document.createTextNode(" " + value));
+        info.appendChild(p);
+      };
+      pill("کیفیت", qualities.length ? qualities.join(" / ") : "نامشخص");
+      pill("تعداد قسمت", fa(eps.length));
+      pill("زبان", hasDub ? "دوبله فارسی" : subKinds.length ? "زیرنویس فارسی" : "نامشخص");
+      body.appendChild(info);
+
+      const grid = document.createElement("div");
+      grid.className = "acc-grid";
       for (const [ep, links] of eps) {
-        const row = document.createElement("div");
-        row.className = "ep";
+        for (const l of links) all.push(l[0]);
+        const cell = document.createElement("div");
+        cell.className = "acc-ep";
+        const num = document.createElement("span");
+        num.className = "acc-ep-n";
+        num.textContent = ep ? `قسمت ${fa(ep)}` : "بدون شماره";
+        cell.appendChild(num);
 
-        const name = document.createElement("div");
-        name.className = "ep-n";
-        name.textContent = ep ? `قسمت ${fa(ep)}` : "بدون شماره";
-        row.appendChild(name);
+        if (!links.length) {
+          cell.classList.add("locked");
+          const lock = document.createElement("span");
+          lock.className = "acc-lock";
+          lock.textContent = "🔒 قفل";
+          cell.appendChild(lock);
+        } else {
+          const playable = links.filter((l) => isPlayable(l[0]));
+          const q = document.createElement("span");
+          q.className = "acc-ep-q";
+          q.textContent = links[0][1] || "دانلود";
+          cell.appendChild(q);
 
-        const btns = document.createElement("div");
-        btns.className = "ep-btns";
-        const playableEp = links.filter((l) => isPlayable(l[0]));
-        if (playableEp.length) {
-          const g = splitPlay(links);
-          if (g.dub.length) btns.appendChild(playGroup("دوبله", g.dub, "dub"));
-          if (g.sub.length) btns.appendChild(playGroup("زیرنویس‌دار", g.sub, "sub"));
-          if (g.other.length) btns.appendChild(playGroup("سایر", g.other, ""));
-        } else if (hasNative() && links.length) {
-          const nb = document.createElement("button");
-          nb.type = "button";
-          nb.className = "qbtn play";
-          nb.textContent = "▶ برنامه";
-          nb.addEventListener("click", () => playNative(links[0][0]));
-          btns.appendChild(nb);
-        }
-
-        const qbox = document.createElement("div");
-        qbox.className = "ep-q";
-        for (const [url, q, sub, dub] of links) {
-          const pair = document.createElement("span");
-          pair.className = "pair";
-
-          const a = document.createElement("a");
-          a.className = "qbtn" + (sub ? " " + sub : "") + (dub ? " dub" : "");
-          a.href = url;
-          a.target = "_blank";
-          a.rel = "noopener";
-          a.textContent = q || "نامشخص";
-          a.title = sub === "hard" ? "هاردساب" : sub === "soft" ? "سافت‌ساب" : sub === "nosub" ? "بدون زیرنویس" : "زیرنویس نامشخص";
-          if (dub) {
-            const db = document.createElement("b");
-            db.className = "db";
-            db.textContent = "دوبله";
-            a.appendChild(db);
+          const acts = document.createElement("div");
+          acts.className = "acc-ep-acts";
+          if (playable.length) {
+            const pa = document.createElement("a");
+            pa.className = "acc-act play";
+            pa.textContent = "▶";
+            pa.title = "پخش";
+            pa.href = epHref(playable[0][0], season, ep);
+            acts.appendChild(pa);
+          } else if (hasNative()) {
+            const nb = document.createElement("button");
+            nb.type = "button";
+            nb.className = "acc-act play";
+            nb.textContent = "▶";
+            nb.title = "پخش در برنامه";
+            nb.addEventListener("click", () => playNative(links[0][0]));
+            acts.appendChild(nb);
           }
-
-          const cp = document.createElement("button");
-          cp.className = "qcp";
-          cp.type = "button";
-          cp.textContent = "⧉";
-          cp.title = "کپی این لینک";
-          cp.dataset.u = url;
-          pair.appendChild(a);
-          pair.appendChild(cp);
-
-          qbox.appendChild(pair);
-          all.push(url);
+          const dl = document.createElement("a");
+          dl.className = "acc-act dl";
+          dl.href = links[0][0];
+          dl.target = "_blank";
+          dl.rel = "noopener";
+          dl.title = "دانلود قسمت " + (ep || "");
+          dl.textContent = "⤓";
+          acts.appendChild(dl);
+          cell.appendChild(acts);
         }
-        btns.appendChild(qbox);
-        row.appendChild(btns);
-
-        wrap.appendChild(row);
+        grid.appendChild(cell);
       }
-      det.appendChild(wrap);
+      body.appendChild(grid);
+      det.appendChild(body);
       frag.appendChild(det);
     }
 
@@ -1182,6 +1219,7 @@
         let href = LIB.watchUrl(entry.u, entry.t || IDX[entry.i][0], entry.i);
         if (entry.s) href += "&s=" + encodeURIComponent(entry.s);
         if (entry.e) href += "&e=" + encodeURIComponent(entry.e);
+        if (entry.at > 0) href += "&at=" + Math.floor(entry.at);
         location.href = href;
       });
       scroller.appendChild(card);

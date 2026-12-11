@@ -201,6 +201,7 @@
         let href = "watch.html?u=" + encodeURIComponent(e.u) + "&title=" + encodeURIComponent(e.t || IDX[e.i][0]) + "&i=" + e.i + "&from=app";
         if (e.s) href += "&s=" + encodeURIComponent(e.s);
         if (e.e) href += "&e=" + encodeURIComponent(e.e);
+        if (e.at > 0) href += "&at=" + Math.floor(e.at);
         location.href = href;
       });
       sc.appendChild(c);
@@ -421,24 +422,64 @@
       dtBody.innerHTML = "";
       dtBody.appendChild(el("div", "sec-t", "قسمت‌ها"));
       rec.s.forEach(([season, list], k) => {
-        const det = el("details", "season");
+        const det = el("details", "acc-season");
         if (k === 0) det.open = true;
-        const sum = el("summary", "", '<span>' + (season === 0 ? "بدون شمارهٔ فصل" : "فصل " + fa(season)) + '</span><span class="cnt">' + fa(list.length) + " قسمت</span>");
+        const seasonLinks = [];
+        list.forEach(([, links]) => links.forEach((l) => seasonLinks.push(l)));
+        const quals = [];
+        seasonLinks.forEach((l) => { if (l[1] && !quals.includes(l[1])) quals.push(l[1]); });
+        const hasDub = seasonLinks.some((l) => l[3]);
+        const subs = [];
+        seasonLinks.forEach((l) => { if (l[2] && l[2] !== "nosub" && !subs.includes(l[2])) subs.push(l[2]); });
+        const full = list.every(([, links]) => links && links.length);
+
+        const sum = el("summary", "", "");
+        sum.innerHTML = '<span class="acc-head"><span class="acc-title">' + (season === 0 ? "بدون شمارهٔ فصل" : "فصل " + fa(season)) +
+          '</span><span class="acc-badge ' + (full ? "ok" : "soon") + '">' + (full ? "کامل" : "در حال تکمیل") +
+          '</span></span><span class="acc-tail"><span class="acc-count">' + fa(list.length) +
+          ' قسمت</span><span class="acc-chev"></span></span>';
         const epA = el("a", "season-open", "صفحهٔ قسمت‌ها");
         epA.href = "episodes.html?i=" + i + "&s=" + season + "&from=app";
         epA.addEventListener("click", (e) => e.stopPropagation());
-        sum.appendChild(epA);
+        const tail = sum.querySelector(".acc-tail");
+        tail.insertBefore(epA, sum.querySelector(".acc-chev"));
         det.appendChild(sum);
+
+        const body = el("div", "acc-body");
+        body.appendChild(el("div", "acc-info",
+          '<span class="acc-pill"><b>کیفیت</b> ' + (quals.length ? quals.join(" / ") : "نامشخص") +
+          '</span><span class="acc-pill"><b>تعداد قسمت</b> ' + fa(list.length) +
+          '</span><span class="acc-pill"><b>زبان</b> ' + (hasDub ? "دوبله فارسی" : subs.length ? "زیرنویس فارسی" : "نامشخص") + '</span>'));
+
+        const grid = el("div", "acc-grid");
         list.forEach(([ep, links]) => {
-          const row = el("div", "ep");
-          row.appendChild(el("div", "ep-n", ep ? "قسمت " + fa(ep) : "بدون شماره"));
-          const sg = splitPlay(links);
-          if (sg.dub.length) row.appendChild(playRow(i, "دوبله", sg.dub, "dub"));
-          if (sg.sub.length) row.appendChild(playRow(i, "زیرنویس‌دار", sg.sub, "sub"));
-          if (sg.other.length) row.appendChild(playRow(i, "سایر", sg.other, "oth"));
-          if (!sg.dub.length && !sg.sub.length && !sg.other.length) row.appendChild(el("div", "note", "برای این قسمت نسخهٔ قابل پخش ثبت نشده. از بخش دانلود استفاده کن."));
-          det.appendChild(row);
+          const cell = el("div", "acc-ep");
+          cell.appendChild(el("span", "acc-ep-n", ep ? "قسمت " + fa(ep) : "بدون شماره"));
+          if (!links || !links.length) {
+            cell.classList.add("locked");
+            cell.appendChild(el("span", "acc-lock", "🔒 قفل"));
+          } else {
+            cell.appendChild(el("span", "acc-ep-q", esc(links[0][1] || "دانلود")));
+            const acts = el("div", "acc-ep-acts");
+            const sg = splitPlay(links);
+            const best = sg.dub[0] || sg.sub[0] || sg.other[0];
+            if (best) {
+              const pa = el("a", "acc-act play", "▶");
+              pa.href = "watch.html?u=" + encodeURIComponent(best[0]) + "&title=" + encodeURIComponent(r[0]) + "&i=" + i + "&s=" + season + "&e=" + (ep || "") + "&from=app";
+              acts.appendChild(pa);
+            }
+            const dl = el("a", "acc-act dl", "⤓");
+            dl.href = links[0][0];
+            dl.target = "_blank";
+            dl.rel = "noopener";
+            dl.title = "دانلود قسمت";
+            acts.appendChild(dl);
+            cell.appendChild(acts);
+          }
+          grid.appendChild(cell);
         });
+        body.appendChild(grid);
+        det.appendChild(body);
         dtBody.appendChild(det);
       });
       return;

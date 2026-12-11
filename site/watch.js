@@ -8,7 +8,11 @@
   const label = params.get("title") || "";
   const seasonParam = params.get("s") || "";
   const episodeParam = params.get("e") || "";
-  const rawSubtitleUrl = params.get("s") || params.get("sub") || "";
+  // "s" carries the season number; only use it as a subtitle when it is a real URL.
+  const sParam = params.get("s") || "";
+  const rawSubtitleUrl = params.get("sub") || (/^https?:\/\//i.test(sParam) ? sParam : "");
+  let resumeAt = Number(params.get("at"));
+  if (!(resumeAt > 0)) resumeAt = 0;
   const subtitleUrl = rawSubtitleUrl ? safeHttpUrl(rawSubtitleUrl) : "";
 
   const $ = (s) => document.querySelector(s);
@@ -101,6 +105,18 @@
         m.pause();
       }
     } catch (e) { showPlaybackError(e, !!MP); }
+  }
+
+  // start a video at the saved position, at most once
+  function applyResume(player) {
+    if (!(resumeAt > 0) || !player) return;
+    const at = resumeAt;
+    resumeAt = 0;
+    const d = Number(player.duration) || 0;
+    const target = d > 3 ? Math.min(at, d - 2) : at;
+    try { player.currentTime = target; } catch (_) {
+      try { if (MP && MP.player && MP.player.seek) MP.player.seek(target); } catch (__) {}
+    }
   }
 
   const pTitle = $("#pTitle");
@@ -436,6 +452,7 @@
 
       const tryPlay = () => {
         if (generation !== loadGeneration || !element.isConnected) return;
+        applyResume(element);
         try {
           const result = element.play();
           if (result && typeof result.catch === "function") {
@@ -486,6 +503,7 @@
     applyZoom();
     wakeUI();
     const attemptPlay = () => {
+      applyResume(video);
       const result = video.play();
       if (result && typeof result.catch === "function") {
         result.catch((error) => showMsg("پخش خودکار مسدود شد؛ برای شروع دکمهٔ پخش را لمس کنید. " + errorText(error), { retry: true, external: true }));
@@ -785,11 +803,17 @@
   function saveWatchHistory() {
     if (!videoUrl) return;
     const at = mTime();
+    const dur = mDur();
     if (!(at > 4)) return;
+    // near the end: drop it from "continue watching" instead of offering the credits
+    if (dur > 0 && at / dur > 0.95) {
+      try { LIB.history.remove(videoUrl); } catch (_) {}
+      return;
+    }
     const idx = Number.isFinite(itemIndex) ? itemIndex : null;
     if (idx == null && !label) return;
     try {
-      LIB.history.save({ i: idx, u: videoUrl, t: label, s: seasonParam, e: episodeParam, at, dur: mDur() });
+      LIB.history.save({ i: idx, u: videoUrl, t: label, s: seasonParam, e: episodeParam, at, dur });
     } catch (_) {}
   }
   setInterval(saveWatchHistory, 10000);
