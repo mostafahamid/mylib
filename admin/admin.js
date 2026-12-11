@@ -69,8 +69,12 @@ async function loadStats() {
       card(built, "آخرین ساخت"),
     ].join("");
     if (s.lastRun) {
-      const t = s.lastRun.replace(/=+/g, "").replace(/\s+/g, " ").trim();
-      $("job").textContent = "آخرین اجرای خودکار: " + t;
+      const stamp = (s.lastRun.match(/\d{4}-\d\d-\d\dT[\d:]+Z/) || [""])[0];
+      const when = stamp ? new Date(stamp).toLocaleString("fa-IR") : s.lastRun;
+      const done = /\bend\b/.test(s.lastRun);
+      const fail = (s.lastRun.match(/failures\s*=\s*(\d+)/) || [])[1];
+      const state = !done ? "در حال اجرا" : fail && fail !== "0" ? `پایان با ${fail} خطا` : "پایان موفق";
+      $("job").textContent = `آخرین اجرای خودکار: ${when} — ${state}`;
     }
   } catch (err) {
     $("stats").innerHTML = `<p class="err">${esc(err.message)}</p>`;
@@ -89,8 +93,8 @@ function itemCard(it, fresh) {
   tags.push('<span class="tag">' + it.links + " لینک</span>");
 
   const poster = it.poster
-    ? `<img src="${esc(it.poster)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'بدون عکس'}))">`
-    : '<div class="ph">بدون عکس</div>';
+    ? `<img src="${esc(it.poster)}" data-img="${esc(it.url)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'بدون عکس'}))">`
+    : `<div class="ph" data-img="${esc(it.url)}">بدون عکس</div>`;
 
   const dl = it.firstLink
     ? `<a class="dl" href="${esc(it.firstLink)}" target="_blank" rel="noopener">دانلود</a>`
@@ -105,6 +109,8 @@ function itemCard(it, fresh) {
       ${it.overview ? `<p class="overview">${esc(it.overview)}</p>` : ""}
       <div class="meta">${tags.join("")}</div>
       <div class="row">${dl}${all}
+        <button class="pos" data-pos="${esc(it.url)}" data-pos-title="${esc(it.title)}" data-pos-img="${esc(it.poster || "")}">عکس</button>
+        <button class="posdel" data-posdel="${esc(it.url)}">حذف عکس</button>
         ${fresh ? "" : '<button class="del" data-del="' + esc(it.url) + '">حذف</button>'}
       </div>
     </div>
@@ -125,6 +131,7 @@ async function loadItems() {
 }
 
 $("grid").addEventListener("click", async (e) => {
+  if (cardClick(e, loadItems)) return;
   const btn = e.target.closest("[data-del]");
   if (!btn) return;
   if (!confirm("این مطلب از فهرست منبع حذف شود؟")) return;
@@ -138,6 +145,117 @@ $("grid").addEventListener("click", async (e) => {
     btn.disabled = false;
   }
 });
+
+// ---------- poster editor ----------
+let posUrl = "";
+
+function openPoster(url, title, poster) {
+  posUrl = url;
+  $("pdlgTitle").textContent = title || url;
+  $("pdlgUrl").value = /^https?:\/\//i.test(poster || "") ? poster : "";
+  $("pdlgFile").value = "";
+  $("pdlgMsg").textContent = "";
+  $("pdlgSave").disabled = false;
+  const img = $("pdlgImg");
+  if (poster) {
+    img.src = poster;
+    img.hidden = false;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+  }
+  $("pdlg").showModal();
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > 6 * 1024 * 1024) return reject(new Error("حجم عکس بیشتر از ۶ مگابایت است"));
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ""));
+    fr.onerror = () => reject(new Error("خواندن فایل ناموفق بود"));
+    fr.readAsDataURL(file);
+  });
+}
+
+function paintPoster(url, poster) {
+  for (const el of document.querySelectorAll("[data-img]")) {
+    if (el.getAttribute("data-img") !== url) continue;
+    if (!poster) {
+      const ph = document.createElement("div");
+      ph.className = "ph";
+      ph.setAttribute("data-img", url);
+      ph.textContent = "بدون عکس";
+      el.replaceWith(ph);
+    } else {
+      const img = document.createElement("img");
+      img.src = poster;
+      img.alt = "";
+      img.setAttribute("data-img", url);
+      el.replaceWith(img);
+    }
+  }
+}
+
+$("pdlgSave").addEventListener("click", async () => {
+  $("pdlgSave").disabled = true;
+  $("pdlgMsg").textContent = "ذخیره…";
+  try {
+    let r;
+    const file = $("pdlgFile").files[0];
+    if (file) {
+      const data = await readFileAsDataUrl(file);
+      r = await api("/api/poster-upload", { url: posUrl, data });
+    } else {
+      const poster = $("pdlgUrl").value.trim();
+      if (!poster) throw new Error("نشانی عکس را بگذار یا یک عکس انتخاب کن");
+      r = await api("/api/poster", { url: posUrl, poster });
+    }
+    $("pdlgImg").src = r.poster;
+    $("pdlgImg").hidden = false;
+    $("pdlgMsg").textContent = "ذخیره شد. برای دیدن روی سایت، «ساخت و انتشار» را بزن.";
+    paintPoster(posUrl, r.poster);
+  } catch (err) {
+    $("pdlgMsg").textContent = err.message;
+  } finally {
+    $("pdlgSave").disabled = false;
+  }
+});
+
+$("pdlgDel").addEventListener("click", async () => {
+  $("pdlgMsg").textContent = "حذف…";
+  try {
+    await api("/api/poster-delete", { url: posUrl });
+    $("pdlgImg").removeAttribute("src");
+    $("pdlgImg").hidden = true;
+    $("pdlgUrl").value = "";
+    paintPoster(posUrl, "");
+    $("pdlgMsg").textContent = "عکس دستی حذف شد. ساخت و انتشار را بزن.";
+  } catch (err) {
+    $("pdlgMsg").textContent = err.message;
+  }
+});
+
+$("pdlgClose").addEventListener("click", () => $("pdlg").close());
+
+function cardClick(e, reload) {
+  const pos = e.target.closest("[data-pos]");
+  if (pos) {
+    openPoster(pos.getAttribute("data-pos"), pos.getAttribute("data-pos-title") || "", pos.getAttribute("data-pos-img") || "");
+    return true;
+  }
+  const posDel = e.target.closest("[data-posdel]");
+  if (posDel) {
+    const url = posDel.getAttribute("data-posdel");
+    if (!confirm("عکس دستی این عنوان حذف شود؟")) return true;
+    api("/api/poster-delete", { url })
+      .then(() => { paintPoster(url, ""); if (reload) reload(); })
+      .catch((err) => alert(err.message));
+    return true;
+  }
+  return false;
+}
+
+$("sourcesList").addEventListener("click", (e) => { cardClick(e, null); });
 
 // ---------- search / filters ----------
 let timer = null;
@@ -168,14 +286,68 @@ $("next").addEventListener("click", () => {
 });
 
 // ---------- jobs ----------
+const JOBS = ["checkSources", "searchNew", "build", "deploy", "publish"];
 function busy(text) {
   $("job").textContent = text;
-  for (const id of ["searchNew", "build", "deploy"]) $(id).disabled = true;
+  for (const id of JOBS) $(id).disabled = true;
 }
 function idle(text) {
   $("job").textContent = text || "";
-  for (const id of ["searchNew", "build", "deploy"]) $(id).disabled = false;
+  for (const id of JOBS) $(id).disabled = false;
 }
+
+// a card for a post that comes from one of the sources (f2mland or zardfilm)
+function briefCard(it) {
+  const poster = it.poster
+    ? `<img src="${esc(it.poster)}" data-img="${esc(it.url)}" alt="" loading="lazy">`
+    : `<div class="ph" data-img="${esc(it.url)}">بدون عکس</div>`;
+  return `<article class="card" data-url="${esc(it.url)}">
+    ${poster}
+    <div>
+      <h3>${esc(it.title)}</h3>
+      <div class="meta">
+        <span class="tag">${esc(it.source || "")}</span>
+        ${it.series ? '<span class="tag">سریال</span>' : ""}
+        <span class="tag">${it.links} لینک</span>
+      </div>
+      <div class="row">
+        <a href="${esc(it.sourceUrl || it.url)}" target="_blank" rel="noopener">صفحهٔ منبع</a>
+        <button class="pos" data-pos="${esc(it.url)}" data-pos-title="${esc(it.title)}" data-pos-img="${esc(it.poster || "")}">عکس</button>
+        <button class="posdel" data-posdel="${esc(it.url)}">حذف عکس</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+$("checkSources").addEventListener("click", async () => {
+  busy("بررسی زردفیلم و f2mland… چند دقیقه طول می‌کشد.");
+  try {
+    const r = await api("/api/check-sources", {});
+    const z = r.perSource.zardfilm;
+    const f = r.perSource.f2mland;
+    $("sources").hidden = false;
+    $("sourcesCount").textContent = "(" + r.added + " مورد جدید)";
+    $("sourcesMsg").textContent = `زردفیلم: ${z} تازه از ${r.zardfilmTotal} — f2mland: ${f} تازه از ${r.f2mlandTotal}. اگر عدد تازه بیشتر از صفر است، «ساخت و انتشار» را بزن.`;
+    $("sourcesList").innerHTML = r.items.map(briefCard).join("") || '<p class="count">مطلب تازه‌ای نبود. هر دو منبع به‌روز است.</p>';
+    idle("بررسی منابع تمام شد.");
+    await loadStats();
+    if (r.added) $("sources").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    idle("خطا: " + err.message);
+  }
+});
+
+$("publish").addEventListener("click", async () => {
+  busy("ساخت و انتشار…");
+  try {
+    const r = await api("/api/publish", {});
+    idle(r.ok ? "ساخت و انتشار تمام شد." : "خطا در مرحلهٔ " + (r.stage || "ساخت"));
+    await loadStats();
+    await loadLog();
+  } catch (err) {
+    idle("خطا: " + err.message);
+  }
+});
 
 $("searchNew").addEventListener("click", async () => {
   busy("جست‌وجوی منبع… چند دقیقه طول می‌کشد.");

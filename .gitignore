@@ -10,3 +10,5 @@ build/
 .tmp-*
 test-results/
 admin_auth.json
+posters_prev.json
+site/img/

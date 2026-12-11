@@ -18,6 +18,11 @@ const DATA = path.join(ROOT, "f2mland_links.json");
 const CACHE = path.join(ROOT, "tmdb_cache.json");
 const AUTH_FILE = path.join(ROOT, "admin_auth.json");
 const LOG = path.join(ROOT, "update.log");
+const ZDATA = path.join(ROOT, "zardfilm_links.json");
+const MANUAL = path.join(ROOT, "posters_manual.json");
+const POSTERS = path.join(ROOT, "posters.json");
+const IMG_DIR = path.join(ROOT, "site", "img");
+const SITE_ORIGIN = "https://mylib-site.pages.dev";
 const PAGE_SIZE = 24;
 
 // ---------- login ----------
@@ -161,6 +166,73 @@ function covers() {
 }
 function num(v) {
   return typeof v === "number" ? v : 0;
+}
+
+// ---------- manual posters ----------
+// posters_manual.json wins over every automatic cover. enrich_posters.js merges
+// it into posters.json on each run, and the site reads posters.json.
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (_) {
+    return fallback;
+  }
+}
+function writeJson(file, value) {
+  fs.writeFileSync(file + ".tmp", JSON.stringify(value, null, 2));
+  fs.renameSync(file + ".tmp", file);
+}
+// The cover that was there before a manual change, so "delete poster" can put
+// the automatic cover back instead of leaving the film without one.
+const PREV = path.join(ROOT, "posters_prev.json");
+function setPoster(url, poster) {
+  const all = readJson(POSTERS, {});
+  const prev = readJson(PREV, {});
+  if (!Object.prototype.hasOwnProperty.call(prev, url)) {
+    prev[url] = all[url] || "";
+    writeJson(PREV, prev);
+  }
+  const manual = readJson(MANUAL, {});
+  manual[url] = poster;
+  writeJson(MANUAL, manual);
+  all[url] = poster;
+  writeJson(POSTERS, all);
+  coverCache = null;
+}
+function dropPoster(url) {
+  const manual = readJson(MANUAL, {});
+  const had = Object.prototype.hasOwnProperty.call(manual, url);
+  delete manual[url];
+  writeJson(MANUAL, manual);
+  const prev = readJson(PREV, {});
+  if (Object.prototype.hasOwnProperty.call(prev, url)) {
+    const all = readJson(POSTERS, {});
+    if (prev[url]) all[url] = prev[url];
+    else delete all[url];
+    writeJson(POSTERS, all);
+    delete prev[url];
+    writeJson(PREV, prev);
+  }
+  coverCache = null;
+  return had;
+}
+
+// one card for a new post from either source
+function brief(entry, source) {
+  const links = (entry.downloads || []).map((d) => (typeof d === "string" ? d : d && d.url)).filter(Boolean);
+  return {
+    url: entry.url,
+    title: unescapeHtml(entry.title || entry.url).replace(/^دانلود\s+/, ""),
+    source,
+    sourceUrl: entry.url,
+    series: isSeries(entry.url),
+    links: links.length,
+    poster: covers()[entry.url] || "",
+  };
+}
+
+function posterOf(url) {
+  return covers()[url] || "";
 }
 
 // what the panel shows for one entry
@@ -345,8 +417,35 @@ async function api(req, res, url) {
   if (p === "/api/add" && req.method === "POST") {
     const body = await readBody(req);
     let target = String(body.url || "").trim();
+
+    // zardfilm pages go into zardfilm_links.json with plain link strings
+    if (/zardfilm\.(in|com)/i.test(target)) {
+      if (!/^https?:\/\//i.test(target)) target = "https://zardfilm.in" + (target.startsWith("/") ? "" : "/") + target;
+      const zlist = readJson(ZDATA, []);
+      if (zlist.some((e) => e.url === target)) return send(res, 409, { error: "این مطلب از قبل در فهرست است" });
+      let zhtml;
+      try {
+        zhtml = await fetchText(target, 3);
+      } catch (e) {
+        return send(res, 502, { error: "دریافت صفحه ناموفق بود: " + e.message });
+      }
+      const links = new Set();
+      const re = /href=["'](https?:\/\/[^"']+)["']/gi;
+      let mm;
+      while ((mm = re.exec(zhtml)) !== null) {
+        const u = mm[1].replace(/&amp;/g, "&");
+        if (/downloadf|\/(download)\b|\.(mp4|mkv|avi|mov|webm|mp3|m4a|zip|rar|7z)(\?|$)/i.test(u)) links.add(u);
+      }
+      if (!links.size) return send(res, 422, { error: "هیچ لینک دانلودی در آن صفحه پیدا نشد" });
+      const zentry = { url: target, title: extractTitle(zhtml) || target, downloads: [...links], error: null };
+      zlist.push(zentry);
+      zlist.sort((a, b) => String(a.url).localeCompare(String(b.url)));
+      writeJson(ZDATA, zlist);
+      return send(res, 200, { ok: true, item: brief(zentry, "زردفیلم") });
+    }
+
     if (!/^https?:\/\//i.test(target)) target = "https://www.f2mland.top" + (target.startsWith("/") ? "" : "/") + target;
-    if (!/f2mland\.top|myf2ms\.top/i.test(target)) return send(res, 400, { error: "فقط لینک f2mland.top یا myf2ms.top پذیرفته می‌شود" });
+    if (!/f2mland\.top|myf2ms\.top/i.test(target)) return send(res, 400, { error: "فقط لینک f2mland.top، myf2ms.top یا zardfilm.in پذیرفته می‌شود" });
     const list = loadData();
     if (list.some((e) => e.url === target)) return send(res, 409, { error: "این مطلب از قبل در فهرست است" });
     let html;
@@ -417,6 +516,91 @@ async function api(req, res, url) {
       return send(res, 200, { ok: r.code === 0, code: r.code, ms: r.ms, output: r.out.split("\n").filter(Boolean).slice(-8).join("\n") });
     } finally {
       running.delete("deploy");
+    }
+  }
+
+  if (p === "/api/check-sources" && req.method === "POST") {
+    if (running.has("sources")) return send(res, 429, { error: "یک بررسی منابع در حال اجراست" });
+    running.set("sources", Date.now());
+    try {
+      const beforeZ = new Set(readJson(ZDATA, []).map((e) => e.url));
+      const beforeF = new Set(loadData().map((e) => e.url));
+      const z = await runNode("refresh_zardfilm.js", []);
+      const f = await runNode("refresh_f2mland.js", []);
+      dataCache = null; // f2mland file changed under us
+      const newZ = readJson(ZDATA, []).filter((e) => !beforeZ.has(e.url));
+      const newF = loadData().filter((e) => !beforeF.has(e.url));
+      const items = [
+        ...newZ.map((e) => brief(e, "زردفیلم")),
+        ...newF.map((e) => brief(e, "f2mland")),
+      ];
+      return send(res, 200, {
+        ok: z.code === 0 && f.code === 0,
+        added: items.length,
+        perSource: { zardfilm: newZ.length, f2mland: newF.length },
+        zardfilmTotal: readJson(ZDATA, []).length,
+        f2mlandTotal: loadData().length,
+        items,
+        output: (z.out + "\n" + f.out).split("\n").filter(Boolean).slice(-14).join("\n"),
+      });
+    } finally {
+      running.delete("sources");
+    }
+  }
+
+  if (p === "/api/poster" && req.method === "POST") {
+    const body = await readBody(req);
+    const url = String(body.url || "").trim();
+    const poster = String(body.poster || "").trim();
+    if (!url) return send(res, 400, { error: "نشانی مطلب لازم است" });
+    if (!/^https?:\/\//i.test(poster)) return send(res, 400, { error: "نشانی عکس باید با http یا https شروع شود" });
+    setPoster(url, poster);
+    return send(res, 200, { ok: true, url, poster });
+  }
+
+  if (p === "/api/poster-upload" && req.method === "POST") {
+    const body = await readBody(req);
+    const url = String(body.url || "").trim();
+    if (!url) return send(res, 400, { error: "نشانی مطلب لازم است" });
+    const raw = String(body.data || "");
+    const m = raw.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/);
+    if (!m) return send(res, 400, { error: "فقط عکس jpg، png یا webp پذیرفته می‌شود" });
+    const buf = Buffer.from(m[2].replace(/\s/g, ""), "base64");
+    if (buf.length > 6 * 1024 * 1024) return send(res, 413, { error: "حجم عکس بیشتر از ۶ مگابایت است" });
+    const ext = m[1] === "jpeg" ? "jpg" : m[1];
+    try { fs.mkdirSync(IMG_DIR, { recursive: true }); } catch (_) {}
+    const name = "p-" + crypto.createHash("sha1").update(url + buf.length + Date.now()).digest("hex").slice(0, 16) + "." + ext;
+    fs.writeFileSync(path.join(IMG_DIR, name), buf);
+    const poster = SITE_ORIGIN + "/img/" + name;
+    setPoster(url, poster);
+    return send(res, 200, { ok: true, url, poster });
+  }
+
+  if (p === "/api/poster-delete" && req.method === "POST") {
+    const body = await readBody(req);
+    const url = String(body.url || "").trim();
+    if (!url) return send(res, 400, { error: "نشانی مطلب لازم است" });
+    const had = dropPoster(url);
+    return send(res, 200, { ok: true, url, removed: had });
+  }
+
+  if (p === "/api/publish" && req.method === "POST") {
+    if (running.has("publish")) return send(res, 429, { error: "یک ساخت و انتشار در حال اجراست" });
+    const wrangler = wranglerPath();
+    if (!wrangler) return send(res, 500, { error: "wrangler پیدا نشد. npm install -g wrangler" });
+    running.set("publish", Date.now());
+    try {
+      const b = await runNode("build_site.js", []);
+      if (b.code !== 0) return send(res, 200, { ok: false, stage: "build", output: b.out.split("\n").filter(Boolean).slice(-8).join("\n") });
+      const d = await runNode(wrangler, ["pages", "deploy", "site", "--project-name", "mylib-site", "--commit-dirty=true"]);
+      return send(res, 200, {
+        ok: d.code === 0,
+        stage: "deploy",
+        ms: b.ms + d.ms,
+        output: d.out.split("\n").filter(Boolean).slice(-8).join("\n"),
+      });
+    } finally {
+      running.delete("publish");
     }
   }
 
