@@ -81,6 +81,27 @@
     });
   };
 
+  // Watch history, shared by the site and the app UI. Newest first, max 24.
+  LIB.HIST_KEY = "lib_watch_history";
+  LIB.history = {
+    read() {
+      try {
+        const list = JSON.parse(localStorage.getItem(LIB.HIST_KEY) || "[]");
+        return Array.isArray(list) ? list.filter((x) => x && x.u) : [];
+      } catch (_) { return []; }
+    },
+    save(entry) {
+      if (!entry || !entry.u) return;
+      const list = LIB.history.read().filter((x) => x.u !== entry.u);
+      list.unshift(Object.assign({ ts: Date.now() }, entry));
+      try { localStorage.setItem(LIB.HIST_KEY, JSON.stringify(list.slice(0, 24))); } catch (_) {}
+    },
+    remove(url) {
+      const list = LIB.history.read().filter((x) => x.u !== url);
+      try { localStorage.setItem(LIB.HIST_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+  };
+
   LIB.copyText = function (text) {
     const legacy = () => {
       const ta = document.createElement("textarea");

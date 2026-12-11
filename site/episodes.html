@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09111a">
+<meta name="description" content="انتخاب فصل و قسمت‌های سریال در کتابخانه من.">
+<title>قسمت‌ها | کتابخانه من</title>
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="stylesheet" href="styles.css?v=39">
+</head>
+<body class="eps-mode">
+<header class="bar detail-bar eps-bar">
+  <div class="wrap detail-bar-inner">
+    <a class="brand" href="index.html" aria-label="بازگشت به خانه">
+      <span class="logo"><span>ML</span></span>
+      <span class="brand-txt"><h1>کتابخانهٔ من</h1><p class="sub">فصل‌ها و قسمت‌ها</p></span>
+    </a>
+    <a id="epsBack" class="detail-back" href="index.html"><span>→</span> بازگشت به صفحهٔ سریال</a>
+  </div>
+</header>
+
+<main class="wrap eps-wrap">
+  <section class="eps-hero">
+    <div class="eps-hero-bg" id="epsHeroBg"></div>
+    <div class="eps-hero-in">
+      <p class="eps-kicker"><span class="live-dot"></span> انتخاب قسمت</p>
+      <h1 id="epsTitle">در حال بارگذاری…</h1>
+      <p class="eps-sub" id="epsSub"></p>
+      <div class="eps-meta" id="epsMeta"></div>
+    </div>
+  </section>
+
+  <div class="eps-layout">
+    <section class="eps-main" aria-label="قسمت‌ها">
+      <div class="eps-main-head">
+        <div>
+          <h2 id="epsSeasonTitle">قسمت‌ها</h2>
+          <p id="epsSeasonSub"></p>
+        </div>
+        <a id="epsDetails" class="eps-ghost" href="index.html">صفحهٔ سریال</a>
+      </div>
+      <div id="epsGrid" class="eps-grid" aria-live="polite"><div class="eps-ld">در حال بارگذاری قسمت‌ها…</div></div>
+      <div id="epsEmpty" class="eps-ld" hidden>برای این فصل قسمتی ثبت نشده است.</div>
+    </section>
+
+    <aside class="eps-side" aria-label="فصل‌ها">
+      <h2>فصل‌ها</h2>
+      <div id="epsSeasons" class="eps-seasons"></div>
+    </aside>
+  </div>
+
+  <footer class="foot site-foot detail-foot"><span class="foot-brand">کتابخانهٔ من</span><span>فصل و قسمت موردنظرت را انتخاب کن</span><a href="index.html">بازگشت به آرشیو</a></footer>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script src="data-index.js"></script>
+<script src="lib.js?v=3"></script>
+<script src="episodes.js?v=1"></script>
+</body>
+</html>

@@ -214,3 +214,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 /* mixed Persian/Latin titles keep their natural direction */
 .card .t, .hero h2, .dt-titles h1, .ep-n, .dlrow .f { unicode-bidi: plaintext; }
+
+/* continue watching + season page link */
+.resume-card { position: relative; }
+.resume-bar { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.22); }
+.resume-bar::after { content: ""; display: block; height: 100%; width: var(--p, 0%); background: #ffb020; }
+.season-open { margin-inline-start: auto; font-size: 9.5px; font-weight: 600; color: #cfd6e2; text-decoration: none; padding: 3px 7px; border-radius: 6px; border: 1px solid #2a323d; background: #1a2029; flex: none; }

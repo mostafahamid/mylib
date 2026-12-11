@@ -854,6 +854,12 @@
       sc.textContent = `${fa(eps.length)} قسمت`;
       sum.appendChild(sn);
       sum.appendChild(sc);
+      const epPage = document.createElement("a");
+      epPage.className = "season-open";
+      epPage.href = "episodes.html?i=" + (current ? current.i : "") + "&s=" + season;
+      epPage.textContent = "صفحهٔ قسمت‌ها";
+      epPage.addEventListener("click", (e) => e.stopPropagation());
+      sum.appendChild(epPage);
       det.appendChild(sum);
 
       const wrap = document.createElement("div");
@@ -1136,6 +1142,54 @@
     section.append(head, scroller);
     return section;
   }
+  function makeResumeRail() {
+    const hist = LIB.history.read().filter((x) => x.i != null && IDX[x.i]);
+    if (!hist.length || !homeRails) return null;
+    const section = document.createElement("section");
+    section.className = "home-rail resume-rail";
+    const head = document.createElement("div");
+    head.className = "rail-heading";
+    const copy = document.createElement("div");
+    const kicker = document.createElement("span");
+    kicker.className = "rail-kicker";
+    kicker.textContent = "ادامه بده";
+    const h = document.createElement("h2");
+    h.textContent = "ادامهٔ تماشا";
+    const p = document.createElement("p");
+    p.textContent = "از همان‌جایی که رها کردی";
+    copy.append(kicker, h, p);
+    head.appendChild(copy);
+    const scroller = document.createElement("div");
+    scroller.className = "rail-track";
+    hist.slice(0, 12).forEach((entry) => {
+      const card = cardFor(entry.i);
+      card.classList.add("rail-card", "resume-card");
+      const poster = card.querySelector(".poster") || card;
+      const tag = document.createElement("span");
+      tag.className = "resume-tag";
+      tag.textContent = "ادامه";
+      poster.appendChild(tag);
+      const pct = entry.dur > 0 ? Math.max(2, Math.min(100, Math.round((entry.at / entry.dur) * 100))) : 0;
+      if (pct) {
+        const bar = document.createElement("div");
+        bar.className = "resume-bar";
+        const fill = document.createElement("i");
+        fill.style.width = pct + "%";
+        bar.appendChild(fill);
+        poster.appendChild(bar);
+      }
+      card.addEventListener("click", () => {
+        let href = LIB.watchUrl(entry.u, entry.t || IDX[entry.i][0], entry.i);
+        if (entry.s) href += "&s=" + encodeURIComponent(entry.s);
+        if (entry.e) href += "&e=" + encodeURIComponent(entry.e);
+        location.href = href;
+      });
+      scroller.appendChild(card);
+    });
+    section.append(head, scroller);
+    return section;
+  }
+
   function renderHomeRails() {
     if (!homeRails) return;
     homeRails.textContent = "";
@@ -1144,6 +1198,7 @@
     const series = IDX.map((r, i) => ({ r, i })).filter(x => x.r[2] === 1 && x.r[5] > 0).slice(0, 18).map(x => x.i);
     const popular = IDX.map((r, i) => ({ r, i })).filter(x => x.r[8] >= 7.5).sort((a, b) => b.r[8] - a.r[8]).slice(0, 18).map(x => x.i);
     [
+      makeResumeRail(),
       makeHomeRail("تازه‌های کتابخانه", "عنوان‌های تازه‌تر در ابتدای آرشیو", recent),
       makeHomeRail("سریال‌هایی برای دنبال‌کردن", "فصل‌ها و قسمت‌های در دسترس", series),
       makeHomeRail("فیلم‌های پیشنهادی", "انتخاب‌هایی برای یک شب سینمایی", movies),

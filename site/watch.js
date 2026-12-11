@@ -6,6 +6,8 @@
   const videoUrl = safeHttpUrl(rawVideoUrl);
   const itemIndex = params.has("i") ? Number(params.get("i")) : NaN;
   const label = params.get("title") || "";
+  const seasonParam = params.get("s") || "";
+  const episodeParam = params.get("e") || "";
   const rawSubtitleUrl = params.get("s") || params.get("sub") || "";
   const subtitleUrl = rawSubtitleUrl ? safeHttpUrl(rawSubtitleUrl) : "";
 
@@ -778,6 +780,20 @@
       if (event.target && (event.target.tagName === "VIDEO" || event.target.tagName === "MOVI-PLAYER")) gEndEvt({ touches: [] });
     });
   }
+
+  // remember where the user stopped, for the "continue watching" rail
+  function saveWatchHistory() {
+    if (!videoUrl) return;
+    const at = mTime();
+    if (!(at > 4)) return;
+    const idx = Number.isFinite(itemIndex) ? itemIndex : null;
+    if (idx == null && !label) return;
+    try {
+      LIB.history.save({ i: idx, u: videoUrl, t: label, s: seasonParam, e: episodeParam, at, dur: mDur() });
+    } catch (_) {}
+  }
+  setInterval(saveWatchHistory, 10000);
+  window.addEventListener("pagehide", saveWatchHistory);
 
   if (!videoUrl) {
     showMsg("لینک ویدئو معتبر نیست یا وجود ندارد.");

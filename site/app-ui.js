@@ -180,6 +180,35 @@
     }
   }
 
+  function resumeRail() {
+    if (!LIB.history) return null;
+    const hist = LIB.history.read().filter((x) => x.i != null && IDX[x.i]);
+    if (!hist.length) return null;
+    const sec = el("section", "rail");
+    sec.appendChild(el("div", "rail-h", "<b>ادامه تماشا</b><span>از همان‌جا که ماندی</span>"));
+    const sc = el("div", "rail-scroll");
+    hist.slice(0, 12).forEach((e) => {
+      const c = card(e.i);
+      c.classList.add("resume-card");
+      const ph = c.querySelector(".ph") || c;
+      if (e.dur > 0 && e.at > 0) {
+        const bar = el("span", "resume-bar");
+        bar.style.setProperty("--p", Math.max(2, Math.min(100, Math.round((e.at / e.dur) * 100))) + "%");
+        ph.appendChild(bar);
+      }
+      c.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        let href = "watch.html?u=" + encodeURIComponent(e.u) + "&title=" + encodeURIComponent(e.t || IDX[e.i][0]) + "&i=" + e.i + "&from=app";
+        if (e.s) href += "&s=" + encodeURIComponent(e.s);
+        if (e.e) href += "&e=" + encodeURIComponent(e.e);
+        location.href = href;
+      });
+      sc.appendChild(c);
+    });
+    sec.appendChild(sc);
+    return sec;
+  }
+
   function renderHome() {
     clearInterval(heroTimer);
     app.innerHTML = "";
@@ -187,6 +216,7 @@
     const h = heroNode();
     app.appendChild(h);
     restartHero();
+    app.appendChild(resumeRail() || document.createComment("resume"));
 
     const recent = IDX.map((_, i) => i).slice(0, 24);
     const dub = [];
@@ -393,7 +423,12 @@
       rec.s.forEach(([season, list], k) => {
         const det = el("details", "season");
         if (k === 0) det.open = true;
-        det.appendChild(el("summary", "", '<span>' + (season === 0 ? "بدون شمارهٔ فصل" : "فصل " + fa(season)) + '</span><span class="cnt">' + fa(list.length) + " قسمت</span>"));
+        const sum = el("summary", "", '<span>' + (season === 0 ? "بدون شمارهٔ فصل" : "فصل " + fa(season)) + '</span><span class="cnt">' + fa(list.length) + " قسمت</span>");
+        const epA = el("a", "season-open", "صفحهٔ قسمت‌ها");
+        epA.href = "episodes.html?i=" + i + "&s=" + season + "&from=app";
+        epA.addEventListener("click", (e) => e.stopPropagation());
+        sum.appendChild(epA);
+        det.appendChild(sum);
         list.forEach(([ep, links]) => {
           const row = el("div", "ep");
           row.appendChild(el("div", "ep-n", ep ? "قسمت " + fa(ep) : "بدون شماره"));
