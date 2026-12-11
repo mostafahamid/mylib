@@ -1,0 +1,5 @@
+# New films and series must show up in the app and in browsers right after a publish.
+# Every file is revalidated each time (304 when it did not change), so an old copy
+# cannot stay on a phone and a new APK is never needed for new content.
+/*
+  Cache-Control: public, max-age=0, must-revalidate
