@@ -41,6 +41,13 @@ public class PlayerActivity extends Activity {
         if (url == null || url.trim().isEmpty()) { finish(); return; }
         final String cleanUrl = url.trim();
 
+        // The built-in MediaPlayer cannot read Matroska (MKV), and it has no
+        // subtitle tracks. Send those files straight to VLC or another player.
+        if (needsExternalPlayer(cleanUrl) && openExternal(cleanUrl)) {
+            finish();
+            return;
+        }
+
         MediaController mc = new MediaController(this);
         mc.setAnchorView(vv);
         vv.setMediaController(mc);
@@ -71,6 +78,37 @@ public class PlayerActivity extends Activity {
                 return true;
             }
         });
+    }
+
+    private boolean needsExternalPlayer(String url) {
+        String l = url.toLowerCase();
+        return l.contains(".mkv") || l.contains(".avi") || l.contains(".flv") || l.contains(".wmv");
+    }
+
+    private boolean openExternal(String url) {
+        String mime = url.toLowerCase().contains(".mkv") ? "video/x-matroska" : "video/*";
+        Uri uri = Uri.parse(url);
+        // VLC first: it plays MKV and reads the embedded subtitle tracks.
+        try {
+            Intent vlc = new Intent(Intent.ACTION_VIEW);
+            vlc.setPackage("org.videolan.vlc");
+            vlc.setDataAndType(uri, mime);
+            vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(vlc);
+            return true;
+        } catch (Exception ignored) {
+        }
+        try {
+            Intent any = new Intent(Intent.ACTION_VIEW);
+            any.setDataAndType(uri, mime);
+            any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (getPackageManager().resolveActivity(any, 0) != null) {
+                startActivity(any);
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     @Override

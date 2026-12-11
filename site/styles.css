@@ -321,13 +321,18 @@ select {
   inset: 0;
   z-index: 10;
 }
+/* Controls sit under the picture, not on top of it. */
 .vcontrols {
-  position: absolute;
-  inset: 0;
-  display: block;
-  padding: 10px 12px 14px;
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(0,0,0,.72) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 62%, rgba(0,0,0,.55) 100%);
+  position: static;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  background: #0a0f15;
+  border-top: 1px solid rgba(255,255,255,.06);
   opacity: 1;
   transition: opacity .25s ease;
   pointer-events: auto;
@@ -336,27 +341,29 @@ select {
   z-index: 5;
 }
 .vc-center {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  right: 0;
-  transform: translateY(-50%);
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  transform: none;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 18px;
 }
 .vc-bottom {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  position: static;
+  bottom: auto;
+  left: auto;
+  right: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0 0 0 0;
+  padding: 0;
 }
-.vcontrols.hidden { opacity: 0; pointer-events: none; }
+/* outside the picture the bar stays put, so no empty strip after the idle timeout */
+.vcontrols.hidden { opacity: 1; pointer-events: auto; }
+.player.is-fullscreen .vcontrols.hidden { opacity: 0; pointer-events: none; }
 
 .vc-btn {
   background: rgba(255,255,255,.12);
@@ -1091,6 +1098,40 @@ body.watch-mode .pui.hid .pbot { pointer-events: none; }
 
 /* The same host controls are used for native video and Movi/MKV playback. */
 body.watch-mode #player.mkv .pui { justify-content: space-between; }
+
+/* Phones: the player menu drops below the picture instead of covering it. */
+@media (max-width: 760px) {
+  body.watch-mode .pui {
+    position: static;
+    inset: auto;
+    flex: 0 0 auto;
+    max-height: 46dvh;
+    overflow-y: auto;
+    padding: 8px;
+    gap: 6px;
+    justify-content: flex-start;
+    background: #070b10;
+    border-top: 1px solid #1c2530;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  body.watch-mode .pui.hid,
+  body.watch-mode .pui.hid .ptop,
+  body.watch-mode .pui.hid .pbot { opacity: 1; pointer-events: auto; }
+  body.watch-mode .ptop,
+  body.watch-mode .pbot { background: #10161d; }
+  /* fullscreen still overlays, as expected inside a fullscreen player */
+  body.watch-mode #player:fullscreen .pui,
+  body.watch-mode #player:-webkit-full-screen .pui {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    background: transparent;
+    border-top: 0;
+    justify-content: space-between;
+    padding: 8px;
+  }
+}
 @media (max-width: 640px) {
   body.watch-mode .pui { padding: 8px; }
   body.watch-mode .ptop, body.watch-mode .pbot { gap: 6px; padding: 7px; border-radius: 10px; }
@@ -1624,4 +1665,30 @@ body.lock .vmodal { overscroll-behavior: contain; }
   .dspecs { grid-template-columns: 1fr 1fr; }
   .vgrid { grid-template-columns: 1fr; }
   .vcard { padding: 10px 11px; }
+}
+
+/* ---------- phone player: tidy bottom panel ---------- */
+@media (max-width: 760px) {
+  body.watch-mode .pui { overflow: visible; }
+  body.watch-mode .pbot {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 6px; max-height: none; overflow: visible;
+  }
+  body.watch-mode .pseek { order: 0; flex: 1 1 100%; min-width: 0; }
+  body.watch-mode .ptime { order: 1; flex: 0 0 auto; }
+  body.watch-mode .pvol { order: 2; flex: 1 1 120px; justify-content: flex-end; }
+  body.watch-mode .pvolr { width: 70px; flex: 1 1 auto; min-width: 50px; }
+  body.watch-mode .ptrans { order: 3; flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  body.watch-mode .pbot .pchip { order: 4; flex: 0 1 auto; }
+  body.watch-mode .pbot .psub { max-width: 100%; }
+}
+
+/* transport sits right under the seek bar, controls otherwise small and neat */
+@media (max-width: 760px) {
+  body.watch-mode .pchip { white-space: nowrap; }
+  body.watch-mode .ptrans { order: 1; margin: 2px 0; }
+  body.watch-mode .ptime { order: 2; }
+  body.watch-mode .pvol { order: 3; }
+  body.watch-mode .pbot .pchip { order: 4; }
+  body.watch-mode .pvolr { max-width: 64px; }
 }
