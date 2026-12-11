@@ -40,10 +40,12 @@ public class PlayerActivity extends Activity {
         String url = getIntent().getStringExtra("url");
         if (url == null || url.trim().isEmpty()) { finish(); return; }
         final String cleanUrl = url.trim();
+        String sub = getIntent().getStringExtra("sub");
+        final String subUrl = (sub == null || sub.trim().isEmpty()) ? null : sub.trim();
 
         // The built-in MediaPlayer cannot read Matroska (MKV), and it has no
-        // subtitle tracks. Send those files straight to VLC or another player.
-        if (needsExternalPlayer(cleanUrl) && openExternal(cleanUrl)) {
+        // subtitle tracks. Send those files straight to VLC or mpv-android.
+        if ((needsExternalPlayer(cleanUrl) || subUrl != null) && openExternal(cleanUrl, subUrl)) {
             finish();
             return;
         }
@@ -85,23 +87,46 @@ public class PlayerActivity extends Activity {
         return l.contains(".mkv") || l.contains(".avi") || l.contains(".flv") || l.contains(".wmv");
     }
 
-    private boolean openExternal(String url) {
+    private boolean openExternal(String url, String subUrl) {
         String mime = url.toLowerCase().contains(".mkv") ? "video/x-matroska" : "video/*";
         Uri uri = Uri.parse(url);
-        // VLC first: it plays MKV and reads the embedded subtitle tracks.
+
+        // mpv-android first: libmpv handles MKV and external subtitles well.
+        if (subUrl != null) {
+            try {
+                Intent mpv = new Intent(Intent.ACTION_VIEW);
+                mpv.setPackage("is.xyz.mpv");
+                mpv.setDataAndType(uri, "video/any");
+                mpv.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                Uri[] subs = new Uri[]{ Uri.parse(subUrl) };
+                mpv.putExtra("subs", subs);
+                mpv.putExtra("subs.enable", subs);
+                if (getPackageManager().resolveActivity(mpv, 0) != null) {
+                    startActivity(mpv);
+                    return true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // VLC: it plays MKV and reads the embedded subtitle tracks.
         try {
             Intent vlc = new Intent(Intent.ACTION_VIEW);
             vlc.setPackage("org.videolan.vlc");
             vlc.setDataAndType(uri, mime);
             vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (subUrl != null) vlc.putExtra("subtitles_location", subUrl);
             startActivity(vlc);
             return true;
         } catch (Exception ignored) {
         }
+
+        // Any other video player that accepts the file.
         try {
             Intent any = new Intent(Intent.ACTION_VIEW);
             any.setDataAndType(uri, mime);
             any.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (subUrl != null) any.putExtra("subs", new Uri[]{ Uri.parse(subUrl) });
             if (getPackageManager().resolveActivity(any, 0) != null) {
                 startActivity(any);
                 return true;

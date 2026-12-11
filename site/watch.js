@@ -543,7 +543,12 @@
     if (!videoUrl) return;
     try {
       if (hasNative()) {
-        window.Android.playVideo(videoUrl);
+        const sub = subtitleUrl;
+        if (sub && typeof window.Android.playVideoWithSub === "function") {
+          window.Android.playVideoWithSub(videoUrl, sub);
+        } else {
+          window.Android.playVideo(videoUrl);
+        }
       } else {
         window.open(videoUrl, "_blank", "noopener,noreferrer");
       }

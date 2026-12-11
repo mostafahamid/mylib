@@ -156,23 +156,47 @@ public class MainActivity extends Activity {
     }
 
     public void openExternalOrInternalPlayer(String targetUrl) {
+        openExternalOrInternalPlayer(targetUrl, null);
+    }
+
+    public void openExternalOrInternalPlayer(String targetUrl, String subtitleUrl) {
         if (targetUrl == null || targetUrl.trim().isEmpty()) return;
         final String clean = targetUrl.trim();
         final String mime = mimeFor(clean);
         final Uri uri = Uri.parse(clean);
+        final String sub = (subtitleUrl == null || subtitleUrl.trim().isEmpty()) ? null : subtitleUrl.trim();
 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                // 1) try VLC directly with the exact MIME
+                // 1) try VLC directly with the exact MIME; it reads "subtitles_location"
                 try {
                     Intent vlc = new Intent(Intent.ACTION_VIEW);
                     vlc.setPackage("org.videolan.vlc");
                     vlc.setDataAndType(uri, mime);
                     vlc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (sub != null) vlc.putExtra("subtitles_location", sub);
                     startActivity(vlc);
                     return;
                 } catch (ActivityNotFoundException ignored) {
+                } catch (Exception ignored) {
+                }
+
+                // 1b) mpv-android: it reads the "subs" array of subtitle URIs
+                try {
+                    Intent mpv = new Intent(Intent.ACTION_VIEW);
+                    mpv.setPackage("is.xyz.mpv");
+                    mpv.setDataAndType(uri, "video/any");
+                    mpv.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (sub != null) {
+                        Uri[] subs = new Uri[]{ Uri.parse(sub) };
+                        mpv.putExtra("subs", subs);
+                        mpv.putExtra("subs.enable", subs);
+                    }
+                    if (getPackageManager().resolveActivity(mpv, 0) != null) {
+                        startActivity(mpv);
+                        return;
+                    }
                 } catch (Exception ignored) {
                 }
 
@@ -204,6 +228,7 @@ public class MainActivity extends Activity {
                 try {
                     Intent i = new Intent(MainActivity.this, PlayerActivity.class);
                     i.putExtra("url", clean);
+                    if (sub != null) i.putExtra("sub", sub);
                     startActivity(i);
                 } catch (Exception ignored) {
                 }
@@ -233,6 +258,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void playVideo(String url) {
             openExternalOrInternalPlayer(url);
+        }
+
+        @JavascriptInterface
+        public void playVideoWithSub(String url, String sub) {
+            openExternalOrInternalPlayer(url, sub);
         }
 
         @JavascriptInterface
