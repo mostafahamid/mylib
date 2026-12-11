@@ -7,7 +7,7 @@
 <meta name="description" content="اطلاعات کامل فیلم و سریال در کتابخانه من.">
 <title>جزئیات عنوان | کتابخانه من</title>
 <link rel="preconnect" href="https://image.tmdb.org">
-<link rel="stylesheet" href="styles.css?v=40">
+<link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body class="detail-mode">
 <script>window.DETAIL_MODE = true;</script>
@@ -45,18 +45,23 @@
         </div>
       </section>
 
-      <nav class="detail-jump" aria-label="دسترسی سریع">
-        <a href="#detail-about">دربارهٔ اثر</a>
-        <a href="#detail-versions">تماشا و دریافت</a>
-        <a id="detailSeasonsLink" href="#detail-episodes" hidden>فصل‌ها و قسمت‌ها</a>
-      </nav>
+      <div class="dtabs" id="dtabs" role="tablist" aria-label="بخش‌های صفحه">
+        <button class="dtab on" type="button" role="tab" aria-selected="true" data-tab="about">دربارهٔ اثر</button>
+        <button class="dtab" type="button" role="tab" aria-selected="false" data-tab="versions">تماشا و دریافت</button>
+        <button class="dtab" type="button" role="tab" aria-selected="false" data-tab="specs">مشخصات</button>
+      </div>
 
-      <section class="detail-overview" id="detail-about">
+      <section class="detail-overview dtab-panel on" id="detail-about" data-panel="about">
         <div class="detail-section-title"><span>01</span><div><h2>دربارهٔ اثر</h2><p>خلاصه و اطلاعات کلی</p></div></div>
-        <p id="dOverview" class="overview" dir="auto" hidden></p>
+        <p id="dOverview" class="overview" dir="auto"></p>
       </section>
 
-      <section class="detail-versions" id="detail-versions">
+      <section class="detail-overview dtab-panel" id="detail-specs" data-panel="specs">
+        <div class="detail-section-title"><span>02</span><div><h2>مشخصات</h2><p>فقط اطلاعاتی که برای این عنوان ثبت شده است</p></div></div>
+        <div id="dSpecs" class="dspecs"></div>
+      </section>
+
+      <section class="detail-versions dtab-panel" id="detail-versions" data-panel="versions">
         <div class="detail-section-title"><span>02</span><div><h2>تماشا و دریافت</h2><p>کیفیت، زبان و نسخهٔ موردنظرت را انتخاب کن</p></div></div>
         <div id="player" class="player" hidden>
           <div class="vw"><video id="vid" playsinline preload="metadata"></video><div class="vcontrols" id="vcontrols">
@@ -69,11 +74,23 @@
       </section>
     </article>
   </div>
+  <div id="vmodal" class="vmodal" hidden>
+    <div class="vmodal-bg" data-vclose></div>
+    <div class="vmodal-panel" role="dialog" aria-modal="true" aria-labelledby="vTitle">
+      <div class="vmodal-head"><h3 id="vTitle">انتخاب نسخه</h3><button type="button" class="vmodal-x" data-vclose aria-label="بستن">×</button></div>
+      <p class="vmodal-file" id="vFile" dir="auto"></p>
+      <div class="vmodal-acts">
+        <button id="vPlay" class="vmodal-act play" type="button"><span>▶</span><b>پخش در پلیر</b><small>باز شدن در پلیر همین سایت</small></button>
+        <a id="vDownload" class="vmodal-act dl" target="_blank" rel="noopener"><span>⤓</span><b>دانلود</b><small>دریافت مستقیم فایل</small></a>
+        <button id="vCopy" class="vmodal-act copy" type="button"><span>⧉</span><b>کپی لینک</b><small>برای پلیر بیرونی</small></button>
+      </div>
+    </div>
+  </div>
   <footer class="foot site-foot detail-foot"><span class="foot-brand">کتابخانهٔ من</span><span>جزئیات، نسخه‌ها و قسمت‌های موجود برای این عنوان</span><a href="index.html">بازگشت به آرشیو</a></footer>
 </main>
 <div id="toast" class="toast" hidden></div>
 <script src="data-index.js"></script>
 <script src="lib.js?v=3"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

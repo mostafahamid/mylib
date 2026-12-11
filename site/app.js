@@ -382,6 +382,76 @@
   const detailHint = $("#detailHint");
   let current = null;
 
+  // ---------- tabs ----------
+  const dtabs = $("#dtabs");
+  function setTab(name) {
+    if (!dtabs) return;
+    dtabs.querySelectorAll(".dtab").forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".dtab-panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
+  }
+  if (dtabs) {
+    dtabs.addEventListener("click", (e) => {
+      const b = e.target.closest(".dtab");
+      if (b) setTab(b.dataset.tab);
+    });
+    setTab("about");
+  }
+
+  // ---------- version picker ----------
+  const vmodal = $("#vmodal");
+  const vTitle = $("#vTitle");
+  const vFile = $("#vFile");
+  const vPlay = $("#vPlay");
+  const vDownload = $("#vDownload");
+  const vCopy = $("#vCopy");
+  let versionUrl = "";
+
+  function versionTags(link, isDub) {
+    const tags = [];
+    if (link[1]) tags.push(link[1]);
+    if (isDub || link[3]) tags.push("دوبله فارسی");
+    if (link[2] === "soft") tags.push("سافت‌ساب");
+    else if (link[2] === "hard") tags.push("هاردساب");
+    else if (link[2] === "nosub") tags.push("بدون زیرنویس");
+    return tags;
+  }
+
+  function openVersion(link, isDub) {
+    if (!vmodal) return;
+    versionUrl = link[0];
+    const tags = versionTags(link, isDub);
+    vTitle.textContent = tags.length ? tags.join(" · ") : "نسخهٔ انتخابی";
+    vFile.textContent = fileName(link[0]) || link[0];
+    if (vPlay) {
+      vPlay.onclick = () => {
+        const title = (current ? IDX[current.i][0] : "") + (tags.length ? " · " + tags.join(" · ") : "");
+        location.href = LIB.watchUrl(versionUrl, title, current ? current.i : null);
+      };
+    }
+    if (vDownload) vDownload.href = versionUrl;
+    if (vCopy) vCopy.onclick = () => copyText(versionUrl).then(() => toast("لینک کپی شد"));
+    vmodal.hidden = false;
+    document.body.classList.add("lock");
+  }
+
+  function closeVersion() {
+    if (!vmodal || vmodal.hidden) return;
+    vmodal.hidden = true;
+    document.body.classList.remove("lock");
+  }
+  if (vmodal) {
+    vmodal.addEventListener("click", (e) => {
+      if (e.target.closest("[data-vclose]")) closeVersion();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeVersion();
+    });
+  }
+
   const DETAIL_FAV_KEY = "lib_app_favs";
   function readDetailFavs() {
     try { return JSON.parse(localStorage.getItem(DETAIL_FAV_KEY) || "[]") || []; }
@@ -1013,10 +1083,8 @@
       dGenres.appendChild(s);
     }
 
-    dOverview.textContent = (rec && rec.ov) || "";
-    dOverview.hidden = !(rec && rec.ov);
-    const overviewSection = $("#detail-about");
-    if (overviewSection) overviewSection.hidden = !(rec && rec.ov);
+    dOverview.hidden = false;
+    dOverview.textContent = (rec && rec.ov) || "برای این عنوان خلاصه‌ای ثبت نشده است.";
 
     if (rec && rec.ad) {
       const adChip = document.createElement("span");
@@ -1032,6 +1100,64 @@
       tag.textContent = "خلاصه به انگلیسی";
       dGenres.appendChild(tag);
     }
+  }
+
+  function renderSpecs(r, rec) {
+    const box = $("#dSpecs");
+    if (!box) return;
+    box.textContent = "";
+    const add = (label, value) => {
+      if (!value) return;
+      const row = document.createElement("div");
+      row.className = "dspec";
+      const k = document.createElement("span");
+      k.textContent = label;
+      const v = document.createElement("b");
+      v.textContent = value;
+      v.dir = "auto";
+      row.append(k, v);
+      box.appendChild(row);
+    };
+    add("نوع", TYPES[r[2]]);
+    add("سال", r[1] ? fa(r[1]) : "");
+    add("امتیاز IMDb", r[8] ? fa(r[8], 1) : "");
+    add("ژانر", rec && rec.g && rec.g.length ? rec.g.join("، ") : "");
+    add("نام اصلی", rec && rec.n && rec.n !== r[0] ? rec.n : "");
+    add("روز پخش", rec && rec.ad ? rec.ad : "");
+    if (rec && Array.isArray(rec.s)) {
+      let eps = 0;
+      for (const [, list] of rec.s) eps += list.length;
+      add("فصل", fa(rec.s.filter(([n]) => n > 0).length));
+      add("قسمت", fa(eps));
+    } else {
+      add("تعداد نسخه", r[5] ? fa(r[5]) : "");
+    }
+    if (!box.children.length) {
+      box.innerHTML = '<div class="note">برای این عنوان مشخصات بیشتری ثبت نشده است.</div>';
+    }
+  }
+
+  function versionCard(link, isDub) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "vcard";
+    const tags = versionTags(link, isDub);
+    const q = document.createElement("span");
+    q.className = "vcard-q";
+    q.textContent = link[1] || "نامشخص";
+    const tag = document.createElement("span");
+    tag.className = "vcard-tag" + (isDub || link[3] ? " dub" : "");
+    tag.textContent = isDub || link[3] ? "دوبله فارسی" : link[2] === "soft" ? "سافت‌ساب" : link[2] === "hard" ? "هاردساب" : link[2] === "nosub" ? "بدون زیرنویس" : "زیرنویس نامشخص";
+    const f = document.createElement("span");
+    f.className = "vcard-file";
+    f.dir = "auto";
+    f.textContent = fileName(link[0]) || link[0];
+    const go = document.createElement("span");
+    go.className = "vcard-go";
+    go.textContent = tags.length ? "انتخاب نسخه ›" : "انتخاب ›";
+    card.append(q, tag, f, go);
+    card.addEventListener("click", () => openVersion(link, isDub));
+    return card;
   }
 
   async function openDetail(i) {
@@ -1060,6 +1186,7 @@
 
     const rec = shard.recs[i - shard.start] || {};
     renderMeta(r, rec);
+    renderSpecs(r, rec);
     setDetailActions(r, rec, i);
 
     if (rec.s) {
@@ -1077,20 +1204,21 @@
       return;
     }
 
+    const rows = main.map((l) => ({ l, dub: false }));
+    for (const l of dub) rows.push({ l, dub: true });
+    if (alt) rows.push({ l: alt, dub: false });
+    rows.sort((a, b) => (b.dub ? 1 : 0) - (a.dub ? 1 : 0));
+
     const frag = document.createDocumentFragment();
-    frag.appendChild(playSection([...main, ...dub, ...(alt ? [alt] : [])], dub));
-    if (main.length) {
-      frag.appendChild(section("دانلود"));
-      for (const l of main) frag.appendChild(linkRow(l));
-    }
-    if (dub.length) {
-      frag.appendChild(section("دوبله فارسی"));
-      for (const l of dub) frag.appendChild(linkRow(l));
-    }
-    if (alt) {
-      frag.appendChild(section("لینک جایگزین"));
-      frag.appendChild(linkRow(alt));
-    }
+    frag.appendChild(section("نسخه‌های موجود"));
+    const grid = document.createElement("div");
+    grid.className = "vgrid";
+    rows.forEach((row) => grid.appendChild(versionCard(row.l, row.dub)));
+    frag.appendChild(grid);
+    const hint = document.createElement("p");
+    hint.className = "vhint";
+    hint.textContent = "روی هر نسخه بزن تا پخش در پلیر، دانلود یا کپی لینک را انتخاب کنی.";
+    frag.appendChild(hint);
 
     dLinks.textContent = "";
     dLinks.appendChild(frag);

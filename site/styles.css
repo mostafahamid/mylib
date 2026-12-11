@@ -1569,3 +1569,59 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .acc-season > summary { padding: 12px; }
   .acc-body { padding: 11px 10px 13px; }
 }
+
+/* ---------- detail tabs ---------- */
+.dtabs { display: flex; gap: 6px; margin: 0 0 16px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: rgba(13,22,31,.7); overflow-x: auto; }
+.dtab { flex: 1 0 auto; font: inherit; font-size: 12.5px; font-weight: 600; color: #a9b4c2; padding: 10px 14px; border: 1px solid transparent; border-radius: 10px; background: transparent; cursor: pointer; white-space: nowrap; }
+.dtab:hover { color: #fff; background: #1a2029; }
+.dtab.on { color: #16130b; background: var(--accent); border-color: var(--accent); }
+.dtab-panel { display: none; }
+.dtab-panel.on { display: block; }
+
+/* ---------- specs ---------- */
+.dspecs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.dspec { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #131a24; font-size: 12px; }
+.dspec span { color: var(--muted); }
+.dspec b { color: #e8edf4; font-weight: 600; text-align: end; }
+
+/* ---------- version cards ---------- */
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 9px; }
+.vcard { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 9px; text-align: start; font: inherit; padding: 11px 12px; border: 1px solid #2a323e; border-radius: 12px; background: #131a24; cursor: pointer; }
+.vcard:hover { border-color: #3d4657; background: #171f2a; }
+.vcard-q { font-size: 12px; font-weight: 700; color: #fff; padding: 3px 9px; border-radius: 7px; border: 1px solid #303a48; background: #1a212c; white-space: nowrap; }
+.vcard-tag { justify-self: start; font-size: 10px; color: #9fd7c0; padding: 2px 7px; border-radius: 6px; border: 1px solid #2a3c34; background: #14211d; white-space: nowrap; }
+.vcard-tag.dub { color: #c5b3ea; border-color: #3a3054; background: #1b1730; }
+.vcard-file { grid-column: 1 / 3; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcard-go { grid-row: 1 / 3; grid-column: 3; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.vhint { margin: 10px 2px 0; font-size: 11.5px; color: var(--muted); }
+
+/* ---------- version picker sheet ---------- */
+.vmodal { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; }
+.vmodal[hidden] { display: none; }
+.vmodal-bg { position: absolute; inset: 0; background: rgba(4,7,11,.72); backdrop-filter: blur(3px); }
+.vmodal-panel { position: relative; width: min(520px, 100%); margin: 0 0 env(safe-area-inset-bottom); padding: 18px 18px 20px; border: 1px solid var(--line); border-radius: 20px 20px 0 0; background: linear-gradient(160deg, #16202c, #0d151e); box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
+.vmodal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.vmodal-head h3 { margin: 0; font-size: 16px; color: #fff; }
+.vmodal-x { margin-inline-start: auto; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: #1a2029; color: #cfd6e2; font-size: 17px; line-height: 1; cursor: pointer; flex: none; }
+.vmodal-file { margin: 0 0 14px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vmodal-acts { display: grid; gap: 8px; }
+.vmodal-act { display: grid; grid-template-columns: 42px 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 10px; padding: 12px 13px; border-radius: 13px; border: 1px solid #2a323e; background: #131a24; color: #e8edf4; font: inherit; text-decoration: none; cursor: pointer; text-align: start; }
+.vmodal-act:hover { border-color: #3d4657; background: #18202b; }
+.vmodal-act > span { grid-row: 1 / 3; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 11px; background: #1d2530; font-size: 16px; }
+.vmodal-act b { font-size: 13px; font-weight: 700; }
+.vmodal-act small { font-size: 10.5px; color: var(--muted); }
+.vmodal-act.play > span { background: rgba(255,176,32,.14); color: var(--accent); }
+.vmodal-act.dl > span { background: rgba(53,211,154,.14); color: #35d39a; }
+.vmodal-act.copy > span { background: #1d2530; color: #cfd6e2; }
+body.lock .vmodal { overscroll-behavior: contain; }
+@media (min-width: 721px) {
+  .vmodal { align-items: center; }
+  .vmodal-panel { margin: 0; border-radius: 20px; padding: 22px; }
+}
+@media (max-width: 560px) {
+  .dtabs { gap: 4px; padding: 4px; }
+  .dtab { font-size: 12px; padding: 9px 11px; }
+  .dspecs { grid-template-columns: 1fr 1fr; }
+  .vgrid { grid-template-columns: 1fr; }
+  .vcard { padding: 10px 11px; }
+}
