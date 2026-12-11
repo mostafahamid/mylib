@@ -129,6 +129,11 @@ try {
     Write-Log "== full scrape skipped (quick run) =="
   }
 
+  # New posts on zardfilm, found from its sitemaps (fast, runs every time).
+  if (Test-Path "refresh_zardfilm.js") {
+    if ((Invoke-Step "refresh_zardfilm.js (new zardfilm posts)" $node @("refresh_zardfilm.js")) -ne 0) { $failures++ }
+  }
+
   if ((Invoke-Step "refresh_f2mland.js (new titles, dub/hsub/imdb)" $node @("refresh_f2mland.js")) -ne 0) { $failures++ }
 
   # A full run also opens posts one by one for covers that the listing does not have.

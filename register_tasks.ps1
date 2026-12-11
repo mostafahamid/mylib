@@ -11,7 +11,9 @@ $exe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe
 if (-not (Test-Path $exe)) { $exe = "powershell.exe" }
 
 function Register-UpdateTask([string]$name, [string]$description, [string]$time, [string[]]$days, [string]$extra) {
-  $script = '"' + (Join-Path $root "auto_update.ps1") + '"' + $extra
+  # The task only starts the worker and exits, so closing a console or a logoff
+  # cannot stop the run before the deploy is finished.
+  $script = '"' + (Join-Path $root "start_update.ps1") + '"' + $extra
   $action = New-ScheduledTaskAction -Execute $exe `
     -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ' + $script) `
     -WorkingDirectory $root
