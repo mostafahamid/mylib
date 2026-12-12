@@ -10,7 +10,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class CatalogTest {
-    private val index = File("../../site/data-index.js")
+    private val site = File("../../site")
+    private val index = site.resolve("data-index.js")
 
     @Test
     fun bundledAndHttpCatalogMatchWebsite() = runBlocking {
@@ -50,18 +51,43 @@ class CatalogTest {
     fun detailRequestsUseOriginalIndexAfterFiltering() = runBlocking {
         MockWebServer().use { server ->
             val api = CatalogApi.create(server.url("/").toString())
-            val repo = CatalogRepository(api) { index.parentFile.resolve(it).inputStream() }
+            val repo = CatalogRepository(api) { site.resolve(it).inputStream() }
             val catalog = repo.bundled()
             for (title in listOf(catalog.movies.first(), catalog.series.first(), catalog.movies.last())) {
                 val file = "shards-${title.shard}.js"
-                server.enqueue(MockResponse().setBody(index.parentFile.resolve(file).readText()))
-                val episodes = repo.episodes(title, bundled = false)
+                server.enqueue(MockResponse().setBody(site.resolve(file).readText()))
+                val episodes = repo.details(title, bundled = false).episodes
                 assertEquals("/$file", server.takeRequest().path)
-                assertEquals(repo.episodes(title, bundled = true), episodes)
+                assertEquals(repo.details(title, bundled = true).episodes, episodes)
                 assertTrue(episodes.isNotEmpty())
                 assertTrue(episodes.all { ep -> ep.sources.all { it.url.startsWith("https://") } })
             }
         }
+    }
+
+    @Test
+    fun featuredAndSeasonsUseTheOriginalWebsiteRows() {
+        val catalog = parseIndex(index.readText())
+        assertTrue(catalog.featured.isNotEmpty())
+        assertTrue(catalog.featured.all { it.title in catalog.movies && "همه" !in catalog.genresFor(it.title) })
+        val series = catalog.series.first { it.name.contains("A.B.I.") }
+        val script = site.resolve("shards-${series.shard}.js").readText()
+        val details = parseDetails(script, series)
+        val seasons = details.episodes.groupBy { it.season }
+        assertTrue(details.synopsis.isNotBlank())
+        assertTrue(seasons.keys.containsAll(listOf(0, 1, 2)))
+        assertEquals(1, seasons.getValue(1).first().number)
+        val episode = seasons.getValue(2).first()
+        assertEquals(19, episode.number)
+        val shard = JsonParser.parseString(script.substringAfter(',').substringBeforeLast(");")).asJsonObject
+        val row = shard["recs"].asJsonArray[series.index - shard["start"].asInt].asJsonObject
+        val rawSeason = row["s"].asJsonArray.first { it.asJsonArray[0].asInt == 2 }.asJsonArray
+        val links = rawSeason[1].asJsonArray.first().asJsonArray[1].asJsonArray
+        assertEquals(links.map { it.asJsonArray[0].asString }, episode.sources.map { it.url })
+        val target = DownloadTarget(series.name, episode, episode.sources.first())
+        assertTrue(target.fileName(1).endsWith(".mkv"))
+        assertTrue(target.fileName(1).contains("19"))
+        assertFalse(target.fileName(1).contains('/'))
     }
 
     @Test

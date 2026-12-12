@@ -1,5 +1,6 @@
 package com.buffy.library.nativeapp
 
+import com.google.gson.JsonParser
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
@@ -40,9 +41,29 @@ data class Title(
     val year: Int,
     val posterUrl: String?,
     val rating: Double,
-)
+    val series: Boolean,
+    val categories: Long,
+) {
+    val libraryKey: String get() = "$series/$year/$name"
+    fun matches(bit: Int) = bit < 0 || (categories and (1L shl bit)) != 0L
+}
 
-data class Catalog(val movies: List<Title>, val series: List<Title>)
+data class Feature(val title: Title, val displayName: String, val backdrop: String?)
+
+data class Catalog(
+    val movies: List<Title>,
+    val series: List<Title>,
+    val genres: Map<Int, String>,
+    val featured: List<Feature>,
+) {
+    fun genresFor(title: Title) = genres.filterKeys { it in 0..26 && title.matches(it) }.values
+}
+
+internal fun imageUrl(path: String, width: Int = 342) = when {
+    path.startsWith("https://") -> path
+    path.startsWith("/") -> "https://image.tmdb.org/t/p/w$width$path"
+    else -> null
+}
 
 class CatalogRepository(
     private val api: CatalogApi,
@@ -52,14 +73,14 @@ class CatalogRepository(
         asset("data-index.js").bufferedReader().use { parseIndex(it.readText()) }
     }
 
-    suspend fun episodes(title: Title, bundled: Boolean): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun details(title: Title, bundled: Boolean): Details = withContext(Dispatchers.IO) {
         // Never mix indexes and shard offsets from different sources.
         val script = if (bundled) {
             asset("shards-${title.shard}.js").bufferedReader().use { it.readText() }
         } else {
             api.shard(title.shard).use { it.readScript() }
         }
-        parseEpisodes(script, title)
+        parseDetails(script, title)
     }
 
     private fun ResponseBody.readScript(): String {
@@ -98,6 +119,8 @@ internal fun parseIndex(script: String): Catalog {
             val shard = rows.nextInt()
             val poster = rows.nextString()
             val rating = rows.nextDouble()
+            val genres = if (rows.hasNext()) rows.nextLong() else 0L
+            val special = if (rows.hasNext()) rows.nextLong() else 0L
             while (rows.hasNext()) rows.skipValue()
             rows.endArray()
 
@@ -108,16 +131,25 @@ internal fun parseIndex(script: String): Catalog {
                 1 -> series
                 else -> continue
             }
-            val url = when {
-                poster.startsWith("https://") -> poster
-                poster.startsWith("/") -> "https://image.tmdb.org/t/p/w342$poster"
-                else -> null
-            }
-            section.add(Title(index, shard, name, year, url, rating))
+            section.add(Title(index, shard, name, year, imageUrl(poster), rating,
+                type == 1, genres or (special shl 27)))
         }
         rows.endArray()
         require(rows.peek() == JsonToken.END_DOCUMENT)
     }
     require(movies.isNotEmpty() && series.isNotEmpty())
-    return Catalog(movies, series)
+    fun assignment(key: String) = script.lineSequence()
+        .firstOrNull { it.startsWith("window.$key=") }
+        ?.substringAfter('=')?.trimEnd()?.removeSuffix(";")?.let { JsonParser.parseString(it) }
+
+    val categories = assignment("LIB_META")?.asJsonObject?.getAsJsonArray("categories")
+        ?.associate { it.asJsonObject.run { get("bit").asInt to get("label").asString } }.orEmpty()
+    val featured = assignment("LIB_FEATURED")?.asJsonArray?.mapNotNull { item ->
+        val data = item.asJsonObject
+        val id = data["i"].asInt
+        val title = movies.binarySearchBy(id) { it.index }.let { movies.getOrNull(it) } ?: return@mapNotNull null
+        Feature(title, data["fa"]?.asString.orEmpty().ifBlank { title.name },
+            imageUrl(data["b"]?.asString.orEmpty(), 780))
+    }.orEmpty()
+    return Catalog(movies, series, categories, featured)
 }

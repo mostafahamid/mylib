@@ -20,7 +20,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selected by mutableStateOf<Title?>(null)
         private set
-    var episodes by mutableStateOf<List<Episode>?>(null)
+    private val saved = app.getSharedPreferences("library", Application.MODE_PRIVATE)
+    var favorites by mutableStateOf(saved.getStringSet("favorites", emptySet()).orEmpty().toSet())
+        private set
+    var details by mutableStateOf<Details?>(null)
+        private set
+    var detailError by mutableStateOf(false)
+        private set
+    private var selectedFromBundle = true
+    var detailLoading by mutableStateOf(false)
         private set
     private var detailJob: Job? = null
 
@@ -44,13 +52,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun toggleFavorite(title: Title) {
+        val key = title.libraryKey
+        favorites = if (key in favorites) favorites - key else favorites + key
+        saved.edit().putStringSet("favorites", favorites).apply()
+    }
+
     fun select(title: Title?) {
+        if (selected !== title) selectedFromBundle = bundled
         detailJob?.cancel()
-        episodes = null
+        details = null
+        detailLoading = title != null
+        detailError = false
         selected = title
         if (title == null) return
         detailJob = viewModelScope.launch {
-            episodes = attempt { repo.episodes(title, bundled) }.orEmpty()
+            details = attempt { repo.details(title, selectedFromBundle) }
+            detailError = details == null
+            detailLoading = false
         }
     }
 

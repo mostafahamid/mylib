@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">کتابخانهٔ من</string>
-    <string name="movies">فیلم‌ها</string>
-    <string name="series">سریال‌ها</string>
     <string name="http_error">سرور ویدیو پاسخ %1$d داد. نسخهٔ دیگری را امتحان کنید.</string>
     <string name="playback_error">پخش ناموفق بود · %1$s</string>
 </resources>

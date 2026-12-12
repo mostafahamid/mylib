@@ -48,7 +48,7 @@ class PlaybackTest {
             }
             val hosts = mutableSetOf<String>()
             for (movie in catalog.movies.takeWhile { it.shard == first.shard }) {
-                val sources = parseEpisodes(script, movie).firstOrNull()?.sources ?: continue
+                val sources = parseDetails(script, movie).episodes.firstOrNull()?.sources ?: continue
                 val choice = sources.firstOrNull { it.label.contains("720") } ?: sources.first()
                 val host = Uri.parse(choice.url).host ?: continue
                 if (hosts.add(host)) candidates.add("MyLib-${hosts.size}" to choice.url)

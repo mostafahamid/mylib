@@ -34,7 +34,7 @@ jobs:
           if-no-files-found: error
       - name: Enable hardware acceleration for Android tests
         run: sudo chown "$USER" /dev/kvm
-      - name: Verify live playback on Android
+      - name: Verify Android downloads and live playback
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

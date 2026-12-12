@@ -2,27 +2,32 @@ package com.buffy.library.nativeapp
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
     private val home by viewModels<HomeViewModel>()
@@ -30,118 +35,149 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = Color(0xFF09111A), surface = Color(0xFF101D2D),
-                primary = Color(0xFF79E8CE), secondaryContainer = Color(0xFF155D57),
-                onSecondaryContainer = Color.White
-            )) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Home(home)
-                }
-            }
-        }
+        setContent { LibraryTheme { Library(home) } }
     }
 }
 
+internal val Night = Color(0xFF100F19)
+internal val Panel = Color(0xFF211F30)
+internal val Lilac = Color(0xFFC9AEFF)
+internal val Muted = Color(0xFFBBB7CE)
+internal val Gold = Color(0xFFFFCF68)
+private val vazir = FontFamily(Font(R.font.vazir_regular), Font(R.font.vazir_bold, FontWeight.Bold))
+
 @Composable
-private fun Home(home: HomeViewModel) {
-    var series by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val catalog = home.catalog
-    val results = remember(catalog, series, query) {
-        val titles = if (series) catalog?.series else catalog?.movies
-        val term = query.trim().replace('ي', 'ی').replace('ك', 'ک')
-        if (term.isEmpty()) titles.orEmpty()
-        else titles.orEmpty().filter { it.name.contains(term, ignoreCase = true) }
+internal fun LibraryTheme(content: @Composable () -> Unit) {
+    val type = Typography()
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = Night, surface = Night, surfaceVariant = Panel,
+            onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Muted,
+            primary = Lilac, onPrimary = Color(0xFF32175D), outline = Color(0xFF534D69),
+            secondaryContainer = Color(0xFF483270), onSecondaryContainer = Color.White
+        ),
+        typography = Typography(
+            headlineSmall = type.headlineSmall.copy(fontFamily = vazir, fontWeight = FontWeight.Bold),
+            titleLarge = type.titleLarge.copy(fontFamily = vazir, fontWeight = FontWeight.Bold),
+            titleMedium = type.titleMedium.copy(fontFamily = vazir, fontWeight = FontWeight.Bold),
+            titleSmall = type.titleSmall.copy(fontFamily = vazir, fontWeight = FontWeight.Bold),
+            bodyLarge = type.bodyLarge.copy(fontFamily = vazir),
+            bodyMedium = type.bodyMedium.copy(fontFamily = vazir),
+            bodySmall = type.bodySmall.copy(fontFamily = vazir),
+            labelLarge = type.labelLarge.copy(fontFamily = vazir, fontWeight = FontWeight.Bold),
+            labelMedium = type.labelMedium.copy(fontFamily = vazir),
+            labelSmall = type.labelSmall.copy(fontFamily = vazir)
+        )
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, content = content)
     }
-    Scaffold { insets ->
-        Column(Modifier.padding(insets).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = home::refresh, enabled = !home.loading) { Text("به‌روزرسانی") }
+}
+
+internal enum class Tab(val label: String) {
+    Home("خانه"), Movies("فیلم‌ها"), Series("سریال‌ها"), Saved("علاقه‌مندی"), Downloads("دانلودها")
+}
+
+@Composable
+private fun Library(home: HomeViewModel) {
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val screenState = rememberSaveableStateHolder()
+    fun navigate(next: Tab) {
+        tab = next
+        searching = false
+        query = ""
+    }
+    val selected = home.selected
+    BackHandler(selected != null || searching || tab != Tab.Home) {
+        when {
+            selected != null -> home.select(null)
+            searching -> navigate(tab)
+            else -> navigate(Tab.Home)
+        }
+    }
+    if (selected != null) {
+        DetailsScreen(home, selected) { home.select(null) }
+        return
+    }
+    Scaffold(
+        bottomBar = {
+            if (!searching) NavigationBar(containerColor = Color(0xFF191724), tonalElevation = 0.dp) {
+                Tab.entries.forEach { item ->
+                    NavigationBarItem(
+                        selected = tab == item, onClick = { navigate(item) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedTextColor = Lilac, selectedIconColor = Lilac,
+                            unselectedTextColor = Muted, unselectedIconColor = Muted
+                        ),
+                        icon = {
+                            when (item) {
+                                Tab.Home -> Icon(Icons.Default.Home, null)
+                                Tab.Movies -> Icon(painterResource(R.drawable.ic_film), null)
+                                Tab.Series -> Icon(painterResource(R.drawable.ic_tv), null)
+                                Tab.Saved -> Icon(Icons.Default.Favorite, null)
+                                Tab.Downloads -> Icon(painterResource(R.drawable.ic_download), null)
+                            }
+                        },
+                        label = { Text(item.label, fontSize = 11.sp, maxLines = 1) }
+                    )
+                }
             }
-            if (home.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (searching) {
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus),
+                    shape = CircleShape,
+                    placeholder = { Text("جستجوی فیلم یا سریال") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        IconButton({ navigate(tab) }) { Icon(Icons.Default.Close, "بستن جستجو") }
+                    }
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            } else {
+                Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == Tab.Home) {
+                        Image(painterResource(R.drawable.mylib), null, Modifier.size(38.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("MyLib", style = MaterialTheme.typography.headlineSmall)
+                    } else {
+                        Text(tab.label, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (tab != Tab.Downloads) {
+                        IconButton(onClick = home::refresh, enabled = !home.loading) { Icon(Icons.Default.Refresh, "به‌روزرسانی", tint = Muted) }
+                        FilledTonalIconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "جستجو") }
+                    }
+                }
+            }
+            if (tab == Tab.Downloads && !searching) {
+                DownloadsScreen()
+                return@Column
+            }
+            if (home.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             if (home.failed) Text(
                 when {
-                    catalog == null -> "دریافت فهرست ممکن نشد. دوباره تلاش کنید."
-                    home.bundled -> "دریافت زنده ممکن نشد. فهرست همراه برنامه نمایش داده می‌شود."
-                    else -> "به‌روزرسانی ممکن نشد. آخرین فهرست نمایش داده می‌شود."
-                }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
+                    home.catalog == null -> "دریافت فهرست ممکن نشد. دوباره تلاش کنید."
+                    home.bundled -> "اتصال برقرار نشد. فهرست همراه برنامه را می‌بینید."
+                    else -> "به‌روزرسانی انجام نشد. آخرین فهرست نمایش داده می‌شود."
+                }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("جستجو در عنوان‌ها") },
-                trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("پاک") } }
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(!series, { series = false }, { Text(stringResource(R.string.movies)) })
-                FilterChip(series, { series = true }, { Text(stringResource(R.string.series)) })
-                if (catalog != null) Text("%,d عنوان".format(results.size), style = MaterialTheme.typography.labelMedium)
-            }
-            if (catalog != null && results.isEmpty()) Text("عنوانی پیدا نشد")
-            key(series, query) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(140.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp)
-                ) {
-                    items(results, key = { it.index }) { title ->
-                        Card(onClick = { home.select(title) }) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(0.7f), contentAlignment = Alignment.Center) {
-                                Text(title.name, Modifier.padding(12.dp), maxLines = 4)
-                                AsyncImage(
-                                    model = title.posterUrl, contentDescription = null,
-                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                                )
-                                if (title.rating > 0) Text(
-                                    "★ ${title.rating}", Modifier.align(Alignment.TopStart)
-                                        .background(Color(0xDC09111A)).padding(6.dp), color = Color(0xFFFFCF61)
-                                )
-                            }
-                            Text(title.name, Modifier.padding(10.dp), minLines = 2, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
+            val catalog = home.catalog
+            if (catalog == null) {
+                if (home.loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
+            } else screenState.SaveableStateProvider(if (searching) "search" else tab.name) {
+                if (tab == Tab.Home && !searching) Discover(catalog, home, ::navigate)
+                else Browse(catalog, home, tab, if (searching) query else null)
             }
         }
     }
-    home.selected?.let { PlaybackChoices(it, home) }
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-private fun PlaybackChoices(title: Title, home: HomeViewModel) {
-    val context = LocalContext.current
-    val episodes = home.episodes
-    AlertDialog(
-        onDismissRequest = { home.select(null) },
-        title = { Text(title.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            when {
-                episodes == null -> CircularProgressIndicator()
-                episodes.isEmpty() -> Column {
-                    Text("نسخهٔ قابل پخشی دریافت نشد.")
-                    TextButton(onClick = { home.select(title) }) { Text("تلاش دوباره") }
-                }
-                else -> LazyColumn(Modifier.heightIn(max = 430.dp)) {
-                    episodes.forEach { episode ->
-                        item { Text(episode.label, color = MaterialTheme.colorScheme.primary) }
-                        items(episode.sources.size) { i ->
-                            TextButton(
-                                onClick = {
-                                    context.startActivity(VideoPlayerActivity.intent(context, title.name, episode, i))
-                                }, modifier = Modifier.fillMaxWidth()
-                            ) { Text("▶  ${episode.sources[i].label}") }
-                        }
-                        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { home.select(null) }) { Text("بستن") } }
-    )
 }
