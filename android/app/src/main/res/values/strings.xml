@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">کتابخانهٔ من</string>
+    <string name="movies">فیلم‌ها</string>
+    <string name="series">سریال‌ها</string>
+    <string name="no_movies">هنوز فیلمی در کتابخانه ندارید.</string>
+    <string name="no_series">هنوز سریالی در کتابخانه ندارید.</string>
+</resources>
