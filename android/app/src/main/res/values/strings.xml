@@ -1,5 +1,12 @@
 <resources>
-    <string name="app_name">کتابخانهٔ من</string>
-    <string name="http_error">سرور ویدیو پاسخ %1$d داد. نسخهٔ دیگری را امتحان کنید.</string>
+    <string name="app_name" translatable="false">MyLip</string>
+    <string name="catalog_unavailable">فهرست فیلم‌ها و سریال‌ها بارگذاری نشد.</string>
+    <string name="catalog_offline">فهرست آنلاین دریافت نشد. فهرست آفلاین را می‌بینید.</string>
+    <string name="catalog_stale">فهرست به‌روز نشد. فهرست قبلی را می‌بینید.</string>
+    <string name="details_unavailable">اطلاعات این عنوان دریافت نشد.</string>
+    <string name="catalog_vpn_hint">لطفاً VPN را روشن کنید و دوباره تلاش کنید.</string>
+    <string name="playback_vpn_hint">اگر VPN روشن است، آن را خاموش کنید و دوباره تلاش کنید.</string>
+    <string name="retry">تلاش دوباره</string>
+    <string name="http_error">پخش ناموفق بود. کد خطای سرور %1$d</string>
     <string name="playback_error">پخش ناموفق بود · %1$s</string>
 </resources>

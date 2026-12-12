@@ -5,6 +5,8 @@ import android.net.Uri
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.util.Log
+import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -17,6 +19,31 @@ import org.junit.Test
 @UnstableApi
 class PlaybackTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun playbackFailureSuggestsTurningVpnOffAndAllowsRetry() {
+        // Force a connection failure locally, independently of the catalog hosts.
+        val episode = Episode("پخش", listOf(Source("https://127.0.0.1:1/unreachable.mp4", "MP4")))
+        val intent = VideoPlayerActivity.intent(context, "Connection failure", episode, 0)
+        ActivityScenario.launch<VideoPlayerActivity>(intent).use { scenario ->
+            val timeout = SystemClock.elapsedRealtime() + 25000
+            var failed = false
+            while (!failed && SystemClock.elapsedRealtime() < timeout) {
+                SystemClock.sleep(250)
+                scenario.onActivity { failed = it.player?.playerError != null }
+            }
+            assertTrue("Expected a connection failure", failed)
+            scenario.onActivity { activity ->
+                val labels = activity.window.decorView.allViews.filterIsInstance<TextView>()
+                val hint = labels.first { it.text.contains("اگر VPN روشن است، آن را خاموش کنید") }
+                assertTrue(hint.isShown)
+                assertFalse(labels.any { it.isShown && it.text.contains("VPN را روشن کنید") })
+                val retry = labels.first { it.text == activity.getString(R.string.retry) }
+                assertTrue(retry.isShown && retry.performClick())
+                assertFalse(hint.isShown)
+            }
+        }
+    }
 
     @Test
     fun rendersNetworkVideoAndAudio() {

@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -145,7 +146,7 @@ private fun Library(home: HomeViewModel) {
                     if (tab == Tab.Home) {
                         Image(painterResource(R.drawable.mylib), null, Modifier.size(38.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("MyLib", style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                     } else {
                         Text(tab.label, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
                     }
@@ -161,14 +162,14 @@ private fun Library(home: HomeViewModel) {
                 return@Column
             }
             if (home.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            if (home.failed) Text(
-                when {
-                    home.catalog == null -> "دریافت فهرست ممکن نشد. دوباره تلاش کنید."
-                    home.bundled -> "اتصال برقرار نشد. فهرست همراه برنامه را می‌بینید."
-                    else -> "به‌روزرسانی انجام نشد. آخرین فهرست نمایش داده می‌شود."
-                }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+            if (home.failed) {
+                val message = when {
+                    home.catalog == null -> R.string.catalog_unavailable
+                    home.bundled -> R.string.catalog_offline
+                    else -> R.string.catalog_stale
+                }
+                CatalogError(stringResource(message), home::refresh)
+            }
             val catalog = home.catalog
             if (catalog == null) {
                 if (home.loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -178,6 +179,23 @@ private fun Library(home: HomeViewModel) {
                 if (tab == Tab.Home && !searching) Discover(catalog, home, ::navigate)
                 else Browse(catalog, home, tab, if (searching) query else null)
             }
+        }
+    }
+}
+
+@Composable
+internal fun CatalogError(message: String, onRetry: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.medium, color = Panel
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(message, style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text(stringResource(R.string.catalog_vpn_hint), style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
         }
     }
 }

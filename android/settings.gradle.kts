@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MyLib"
+rootProject.name = "MyLip"
 include(":app")

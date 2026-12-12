@@ -31,7 +31,7 @@ data class DownloadTarget(val title: String, val episode: Episode, val source: S
         val safeName = displayName.replace(Regex("""[^\p{L}\p{N} _.-]"""), " ")
             .replace(Regex("""\s+"""), " ").trim().take(68)
         val suffix = source.extension?.let { ".$it" }.orEmpty()
-        return "MyLib-$safeName-$stamp$suffix"
+        return "MyLip-$safeName-$stamp$suffix"
     }
 }
 
@@ -43,7 +43,8 @@ internal fun Context.toast(text: String) {
 }
 
 internal fun Context.copyLink(source: Source) {
-    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("MyLib", source.url))
+    val clip = ClipData.newPlainText(getString(R.string.app_name), source.url)
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     if (android.os.Build.VERSION.SDK_INT < 33) toast("لینک کپی شد")
 }
 

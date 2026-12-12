@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 report() {
-  adb logcat -d -s MyLibProof:I -v raw | sed "s/^/::notice::/"
+  adb logcat -d -s MyLibProof:I -v raw | sed '/^--------- beginning of/d; s/^/::notice::/'
   # Surface test locations without exposing media URLs from exceptions.
   python3 - <<'PY'
 import pathlib, re, xml.etree.ElementTree as ET

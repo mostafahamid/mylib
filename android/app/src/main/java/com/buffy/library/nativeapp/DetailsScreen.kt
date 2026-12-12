@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -51,10 +52,7 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                 when {
                     home.detailLoading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(24.dp)) }
                     home.detailError -> item {
-                        Column(Modifier.padding(20.dp)) {
-                            Text("اطلاعات این عنوان دریافت نشد.")
-                            TextButton({ home.select(title) }) { Text("تلاش دوباره") }
-                        }
+                        CatalogError(stringResource(R.string.details_unavailable)) { home.select(title) }
                     }
                     episode == null -> item { Text("برای این عنوان لینک امنی موجود نیست.", Modifier.padding(20.dp)) }
                     else -> {

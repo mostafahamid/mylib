@@ -83,7 +83,10 @@ class VideoPlayerActivity : ComponentActivity() {
         }
         root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         screen.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { bar.visibility = it })
-        errorText = TextView(this).apply { setTextColor(Color.WHITE) }
+        errorText = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+        }
         errorPanel = LinearLayout(this).apply {
             visibility = View.GONE
             orientation = LinearLayout.VERTICAL
@@ -91,7 +94,13 @@ class VideoPlayerActivity : ComponentActivity() {
             setBackgroundColor(0xDD151B28.toInt())
             setPadding(32, 16, 32, 16)
             addView(errorText)
-            addView(button("تلاش دوباره") { load(history.getLong(key, 0), true) })
+            addView(TextView(context).apply {
+                setText(R.string.playback_vpn_hint)
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 16f
+            })
+            addView(button(getString(R.string.retry)) { load(history.getLong(key, 0), true) })
             if (urls.size > 1) addView(button("نسخهٔ دیگر") { selectTrack(C.TRACK_TYPE_VIDEO, "نسخهٔ دیگر") })
         }
         root.addView(errorPanel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
