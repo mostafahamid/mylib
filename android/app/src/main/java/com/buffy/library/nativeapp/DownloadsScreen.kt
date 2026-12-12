@@ -66,11 +66,13 @@ internal fun DownloadSheet(target: DownloadTarget, dismiss: () -> Unit) {
                 modifier = Modifier.padding(vertical = 8.dp))
             Row(Modifier.fillMaxWidth().background(Night, RoundedCornerShape(14.dp)).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
-                    Text(source.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = Muted)
+                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    SelectionContainer {
+                        Text(source.url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, color = Muted)
+                    }
                 }
-                IconButton({ context.copyLink(source) }) {
+                IconButton({ context.copyLink(source) }, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_copy), "کپی لینک دانلود", tint = Lilac)
                 }
             }

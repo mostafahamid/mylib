@@ -38,13 +38,13 @@ class DownloadTest {
         }
         ui.onNodeWithText("ADM").assertExists()
         ui.onNodeWithText("1DM").assertExists()
-        ui.onNodeWithContentDescription("کپی لینک دانلود").performClick()
+        ui.onNodeWithContentDescription("کپی لینک دانلود").assertIsDisplayed().performClick()
         ui.runOnIdle {
             val text = activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text
             assertEquals(url, text?.toString())
             assertEquals(url, shareLink(url).getStringExtra(Intent.EXTRA_TEXT))
         }
-        ui.onNodeWithTag("native-download").performClick()
+        ui.onNodeWithTag("native-download").assertIsDisplayed().performClick()
         var transfer: Transfer? = null
         try {
             ui.waitUntil(45000) {
