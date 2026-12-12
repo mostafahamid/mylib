@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
-import androidx.activity.compose.setContent
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,7 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class DownloadTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
     // Small real MP4 from the AndroidX Media test suite, pinned for byte-for-byte verification.
     @Test
@@ -28,12 +28,11 @@ class DownloadTest {
         val item = DownloadTarget("AndroidX Media ${SystemClock.elapsedRealtime()}", Episode("پخش", listOf(source)), source)
         val activity = ui.activity
         val manager = activity.getSystemService(DownloadManager::class.java)
-        ui.runOnIdle {
-            activity.setContent {
-                LibraryTheme {
-                    var sheet by remember { mutableStateOf(true) }
-                    if (sheet) DownloadSheet(item) { sheet = false } else DownloadsScreen()
-                }
+        // Use an isolated host so catalog requests cannot outlive this test.
+        ui.setContent {
+            LibraryTheme {
+                var sheet by remember { mutableStateOf(true) }
+                if (sheet) DownloadSheet(item) { sheet = false } else DownloadsScreen()
             }
         }
         ui.onNodeWithText("ADM").assertExists()
@@ -56,9 +55,14 @@ class DownloadTest {
             val bytes = activity.contentResolver.openInputStream(manager.getUriForDownloadedFile(row.id)!!)!!.use { it.readBytes() }
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             assertEquals("7e3f3c5c412a499cbe8725112de33c17de33198764420aadb21db0e5e3459431", hash)
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("دریافت شد").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText(item.displayName).assertIsDisplayed()
             Log.i("MyLibProof", "Clipboard matched and Android DownloadManager verified ${bytes.size} bytes by SHA-256")
         } finally {
             transfer?.let { manager.remove(it.id) }
+            Log.i("MyLibProof", "Download test cleanup finished")
         }
     }
 }
