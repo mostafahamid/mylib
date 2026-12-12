@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -122,8 +123,15 @@ class VideoPlayerActivity : ComponentActivity() {
         screen.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                savePosition()
-                errorText.text = "پخش ناموفق بود · ${error.errorCodeName}"
+                if (exo.currentPosition > 0 && !exo.isCurrentMediaItemLive) {
+                    history.edit().putLong(key, exo.currentPosition).apply()
+                }
+                val cause = error.cause
+                errorText.text = when (cause) {
+                    is HttpDataSource.InvalidResponseCodeException ->
+                        getString(R.string.http_error, cause.responseCode)
+                    else -> getString(R.string.playback_error, error.errorCodeName)
+                }
                 errorPanel.visibility = View.VISIBLE
                 screen.showController()
             }
@@ -138,6 +146,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private fun load(position: Long, play: Boolean) {
         errorPanel.visibility = View.GONE
         player?.apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon().clearOverrides().build()
             setMediaItem(MediaItem.fromUri(urls[selected]), position)
             prepare()
             playWhenReady = play
@@ -194,7 +203,7 @@ class VideoPlayerActivity : ComponentActivity() {
 
     private fun savePosition() {
         val exo = player ?: return
-        if (exo.playbackState != Player.STATE_ENDED && !exo.isCurrentMediaItemLive && exo.currentPosition > 0) {
+        if (exo.playbackState == Player.STATE_READY && !exo.isCurrentMediaItemLive) {
             history.edit().putLong(key, exo.currentPosition).apply()
         }
     }

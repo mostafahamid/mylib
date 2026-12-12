@@ -1,10 +1,13 @@
 package com.buffy.library.nativeapp
 
 import android.content.Context
+import android.net.Uri
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.util.Log
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -17,16 +20,39 @@ class PlaybackTest {
 
     @Test
     fun rendersNetworkVideoAndAudio() {
-        val repository = CatalogRepository(CatalogApi.create()) { context.assets.open(it) }
+        var loaded: Catalog? = null
+        var live = false
+        ActivityScenario.launch(MainActivity::class.java).use { home ->
+            val timeout = SystemClock.elapsedRealtime() + 40000
+            while (loaded == null && SystemClock.elapsedRealtime() < timeout) {
+                SystemClock.sleep(300)
+                home.onActivity {
+                    val model = ViewModelProvider(it)[HomeViewModel::class.java]
+                    if (!model.loading) {
+                        loaded = model.catalog
+                        live = !model.bundled
+                    }
+                }
+            }
+        }
+        val catalog = requireNotNull(loaded) { "Home failed to load the catalog" }
         val candidates = mutableListOf<Pair<String, String>>()
         runBlocking {
-            val remote = runCatching { repository.refresh() }.getOrNull()
-            val catalog = remote ?: repository.bundled()
-            Log.i("MyLibProof", "catalog live=${remote != null} movies=${catalog.movies.size} series=${catalog.series.size}")
-            val title = catalog.movies.first()
-            val options = runCatching { repository.episodes(title, remote == null) }.getOrNull()
-            options?.firstOrNull()?.sources?.lastOrNull { it.label.contains("720") }?.let {
-                candidates.add("MyLib" to it.url)
+            Log.i("MyLibProof", "catalog live=$live movies=${catalog.movies.size} series=${catalog.series.size}")
+            // Exercise a small selection of independent hosts from the first catalog shard.
+            val first = catalog.movies.first()
+            val script = if (live) {
+                CatalogApi.create().shard(first.shard).use { it.string() }
+            } else {
+                context.assets.open("shards-${first.shard}.js").bufferedReader().use { it.readText() }
+            }
+            val hosts = mutableSetOf<String>()
+            for (movie in catalog.movies.takeWhile { it.shard == first.shard }) {
+                val sources = parseEpisodes(script, movie).firstOrNull()?.sources ?: continue
+                val choice = sources.firstOrNull { it.label.contains("720") } ?: sources.first()
+                val host = Uri.parse(choice.url).host ?: continue
+                if (hosts.add(host)) candidates.add("MyLib-${hosts.size}" to choice.url)
+                if (hosts.size == 5) break
             }
         }
         // Public HLS streams isolate the player from third-party catalog host outages.
@@ -38,7 +64,7 @@ class PlaybackTest {
             ActivityScenario.launch<VideoPlayerActivity>(intent).use { scenario ->
                 var rendered = false
                 var failed = false
-                val end = SystemClock.elapsedRealtime() + 45000
+                val end = SystemClock.elapsedRealtime() + 25000
                 while (!rendered && !failed && SystemClock.elapsedRealtime() < end) {
                     SystemClock.sleep(500)
                     scenario.onActivity { activity ->
@@ -50,10 +76,12 @@ class PlaybackTest {
                         rendered = player.isPlaying && position >= 4000 && video >= 20 && audio >= 20 &&
                             player.videoSize.width > 0 && player.volume > 0f
                         if (rendered || failed) {
-                            Log.i("MyLibProof", "$provider playing=$rendered video=$video audio=$audio ms=$position error=${player.playerError?.errorCodeName}")
+                            val http = (player.playerError?.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                            Log.i("MyLibProof", "$provider http=$http playing=$rendered video=$video audio=$audio ms=$position error=${player.playerError?.errorCodeName}")
                         }
                     }
                 }
+                if (!failed && !rendered) Log.i("MyLibProof", "$provider timeout")
                 if (rendered) {
                     scenario.onActivity {
                         assertEquals(Configuration.ORIENTATION_LANDSCAPE, it.resources.configuration.orientation)
