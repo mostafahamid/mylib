@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -33,7 +35,12 @@ data class DownloadTarget(val title: String, val episode: Episode, val source: S
     }
 }
 
-internal fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+internal fun Context.toast(text: String) {
+    val app = applicationContext
+    Handler(Looper.getMainLooper()).post {
+        Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+    }
+}
 
 internal fun Context.copyLink(source: Source) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("MyLib", source.url))
