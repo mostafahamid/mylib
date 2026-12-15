@@ -24,6 +24,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // CI debug signing keys rotate. Install the v2 preview alongside the previous app.
+    buildTypes {
+        getByName("debug") { applicationIdSuffix = ".preview2" }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
