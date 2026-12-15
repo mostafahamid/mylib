@@ -32,7 +32,35 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var detailJob: Job? = null
 
-    init { refresh() }
+    private val history = app.getSharedPreferences("history", Application.MODE_PRIVATE)
+    var recent by mutableStateOf(emptyList<String>())
+        private set
+    var searches by mutableStateOf(saved.getString("queries", "").orEmpty().lines().filter { it.isNotBlank() })
+        private set
+
+    fun rememberQuery(query: String) {
+        searches = if (query.isBlank()) emptyList() else (listOf(query) + searches).distinct().take(8)
+        saved.edit().putString("queries", searches.joinToString("\n")).apply()
+    }
+
+    fun updateRecent() {
+        recent = history.all.entries.filter { it.key.startsWith("time:") && it.value is Long }
+            .sortedByDescending { it.value as Long }.map { it.key.removePrefix("time:") }.take(16)
+    }
+    fun lastPlayed(title: Title) = history.getString("last:" + title.name, null)
+    fun seen(title: Title, episode: Episode) = history.getBoolean("seen:" + title.name + " · " + episode.label, false)
+    fun markSeen(title: Title, episode: Episode, seen: Boolean) {
+        val key = title.name + " · " + episode.label
+        val edit = history.edit().putBoolean("seen:" + key, seen)
+        if (seen) {
+            edit.remove(key)
+            if (lastPlayed(title) == episode.label) edit.remove("time:" + title.name).remove("last:" + title.name)
+        }
+        edit.apply()
+        updateRecent()
+    }
+
+    init { updateRecent(); refresh() }
 
     fun refresh() {
         if (loading) return

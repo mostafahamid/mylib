@@ -29,12 +29,27 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) {
     val details = home.details
+    val context = LocalContext.current
+    var revision by remember { mutableIntStateOf(0) }
+    val lifecycle = (context as? MainActivity)?.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                revision++
+                home.updateRecent()
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val last = remember(details, revision) { details?.episodes?.find { it.label == home.lastPlayed(title) } }
+    val similar = remember(title, home.catalog) { home.catalog?.related(title).orEmpty() }
     val groups = remember(details) { details?.episodes.orEmpty().groupBy { it.season } }
     val seasons = groups.keys.filterNotNull().sortedBy { if (it == 0) Int.MAX_VALUE else it }
     var seasonChoice by rememberSaveable { mutableStateOf<Int?>(null) }
-    val season = seasonChoice?.takeIf { it in seasons } ?: seasons.firstOrNull()
+    val season = seasonChoice?.takeIf { it in seasons } ?: last?.season ?: seasons.firstOrNull()
     val episodes = groups[season].orEmpty()
-    var episodeChoice by rememberSaveable(season) { mutableIntStateOf(0) }
+    var episodeChoice by rememberSaveable(season, last?.label) { mutableIntStateOf(episodes.indexOfFirst { it == last }.coerceAtLeast(0)) }
     val episode = episodes.getOrNull(episodeChoice)
     var downloading by rememberSaveable(season, episodeChoice) { mutableStateOf<Int?>(null) }
     val source = downloading?.let { episode?.sources?.getOrNull(it) }
@@ -47,7 +62,16 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
             LazyColumn(Modifier.fillMaxSize().testTag("details"), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item {
                     Header(title, details, home)
-                    if (details != null && details.synopsis.isNotBlank()) Synopsis(details.synopsis)
+                    if (details != null) {
+                        if (details.synopsis.isNotBlank()) Synopsis(details.synopsis)
+                        Extras(details)
+                    }
+                    if (last != null && last.sources.any { it.playable }) {
+                        Button({ launchEpisode(context, title, last, details, null) },
+                            Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Text("ادامهٔ تماشا · " + last.label)
+                        }
+                    }
                 }
                 when {
                     home.detailLoading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(24.dp)) }
@@ -87,7 +111,7 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                                                 modifier = Modifier.testTag("episode-" + ep.number)
                                             ) {
                                                 Box(Modifier.size(54.dp, 48.dp), contentAlignment = Alignment.Center) {
-                                                    Text(ep.number.toString(), style = MaterialTheme.typography.titleMedium)
+                                                    Text((if (home.seen(title, ep)) "✓ " else "") + ep.number.toString(), style = MaterialTheme.typography.titleMedium)
                                                 }
                                             }
                                         }
@@ -95,12 +119,22 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                                 }
                             }
                         }
+                        item {
+                            val watched = remember(episode, revision) { home.seen(title, episode) }
+                            TextButton({
+                                home.markSeen(title, episode, !watched)
+                                revision++
+                            }, Modifier.padding(horizontal = 12.dp)) {
+                                Text(if (watched) "✓ دیده‌ام · لغو علامت" else "علامت‌گذاری به‌عنوان دیده‌شده")
+                            }
+                        }
                         item { Subheading("لینک‌های دانلود و پخش", if (season != null) episode.label else "") }
                         itemsIndexed(episode.sources) { i, item ->
-                            SourceRow(title, episode, item, i) { downloading = i }
+                            SourceRow(title, episode, item, i, details) { downloading = i }
                         }
                     }
                 }
+                if (similar.isNotEmpty()) item { Shelf("شبیه این عنوان", similar, home) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -134,7 +168,7 @@ private fun Header(title: Title, details: Details?, home: HomeViewModel) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Rating(title.rating)
-                    Text(listOfNotNull(if (title.series) "سریال" else "فیلم", title.year.takeIf { it > 0 })
+                    Text(listOfNotNull(title.kind, title.year.takeIf { it > 0 })
                         .joinToString("  •  "), color = Muted, style = MaterialTheme.typography.bodyMedium)
                 }
                 val genres = home.catalog?.genresFor(title).orEmpty()
@@ -170,9 +204,9 @@ private fun Subheading(label: String, caption: String) {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int, download: () -> Unit) {
+private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int, details: Details?, download: () -> Unit) {
     val context = LocalContext.current
-    val playable = remember(episode) { episode.copy(sources = episode.sources.filter { it.playable }) }
+
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
         color = Panel, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(12.dp)) {
@@ -184,11 +218,20 @@ private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int
                             .padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
+            if (!source.isStream && source.playable) {
+                var size by remember(source.url) { mutableStateOf("") }
+                TextButton(onClick = {
+                    size = "در حال بررسی…"
+                }, enabled = size == "" || size == "حجم نامشخص") { Text(size.ifEmpty { "بررسی حجم فایل" }) }
+                LaunchedEffect(size, source.url) {
+                    if (size == "در حال بررسی…") size = fileSize(source.url)
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (source.playable) FilledTonalButton(
                     onClick = {
-                        context.startActivity(VideoPlayerActivity.intent(context, title.name, playable, playable.sources.indexOf(source)))
+                        launchEpisode(context, title, episode, details, source)
                     }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)
                 ) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(19.dp))
@@ -202,6 +245,62 @@ private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int
                 }
                 IconButton({ context.copyLink(source) }, Modifier.testTag("copy-$index")) {
                     Icon(painterResource(R.drawable.ic_copy), "کپی لینک " + source.label, tint = Lilac)
+                }
+            }
+        }
+    }
+}
+
+private val sizeClient by lazy {
+    okhttp3.OkHttpClient.Builder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+}
+
+private suspend fun fileSize(url: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        sizeClient.newCall(okhttp3.Request.Builder().url(url).head().build()).execute().use {
+            val bytes = it.header("Content-Length")?.toLongOrNull() ?: 0
+            if (it.isSuccessful && bytes > 0 && it.header("Content-Type")?.contains("text/") != true)
+                "%.1f MB".format(bytes / 1048576.0) else "حجم نامشخص"
+        }
+    }.getOrDefault("حجم نامشخص")
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun launchEpisode(context: android.content.Context, title: Title, episode: Episode, details: Details?, source: Source?) {
+    val playable = episode.copy(sources = episode.sources.filter { it.playable })
+    val intent = VideoPlayerActivity.intent(context, title.name, playable, source?.let { playable.sources.indexOf(it) }?.coerceAtLeast(0) ?: 0)
+    val queue = details?.episodes.orEmpty().dropWhile { it != episode }.drop(1)
+        .filter { (it.season ?: 0) > 0 }
+        .map { it.copy(sources = it.sources.filter { src -> src.playable }) }.filter { it.sources.isNotEmpty() }
+    if ((episode.season ?: 0) > 0 && queue.isNotEmpty()) {
+        // Keep long series out of the Binder transaction.
+        context.getSharedPreferences("queue", 0).edit().putString("next", com.google.gson.Gson().toJson(queue)).apply()
+        intent.putExtra("seriesQueue", true)
+    }
+    intent.putExtra("introEnd", details?.introEnd ?: 0)
+    context.startActivity(intent)
+}
+
+@Composable
+private fun Extras(details: Details) {
+    val context = LocalContext.current
+    val info = listOf(details.status, details.next.takeIf { it.isNotBlank() }?.let { "قسمت بعد · $it" })
+        .filterNotNull().filter { it.isNotBlank() }
+    if (info.isNotEmpty()) Text(info.joinToString("    "), Modifier.padding(16.dp), color = Lilac)
+    details.trailer?.let { url ->
+        OutlinedButton({
+            runCatching {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            }.onFailure { context.toast("امکان باز کردن تریلر وجود ندارد") }
+        }, Modifier.padding(horizontal = 16.dp)) { Text("تماشای تریلر") }
+    }
+    if (details.cast.isNotEmpty()) {
+        Subheading("بازیگران", "")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            items(details.cast) { (name, image) ->
+                Column(Modifier.width(90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Artwork(image, Modifier.size(72.dp).clip(CircleShape).background(Panel))
+                    Text(name, maxLines = 2, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

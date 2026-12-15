@@ -40,9 +40,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val Night = Color(0xFF100F19)
-internal val Panel = Color(0xFF211F30)
-internal val Lilac = Color(0xFFC9AEFF)
+internal val Night = Color(0xFF0B0A13)
+internal val Panel = Color(0xFF1D1B2C)
+internal val Lilac = Color(0xFFC4A3FF)
 internal val Muted = Color(0xFFBBB7CE)
 internal val Gold = Color(0xFFFFCF68)
 private val vazir = FontFamily(Font(R.font.vazir_regular), Font(R.font.vazir_bold, FontWeight.Bold))
@@ -75,7 +75,7 @@ internal fun LibraryTheme(content: @Composable () -> Unit) {
 }
 
 internal enum class Tab(val label: String) {
-    Home("خانه"), Movies("فیلم‌ها"), Series("سریال‌ها"), Saved("علاقه‌مندی"), Downloads("دانلودها")
+    Home("خانه"), Movies("فیلم"), Series("سریال"), Anime("انیمه"), Saved("علاقه‌مندی"), Downloads("دانلودها")
 }
 
 @Composable
@@ -90,6 +90,12 @@ private fun Library(home: HomeViewModel) {
         query = ""
     }
     val selected = home.selected
+    if (searching) {
+        LaunchedEffect(query) {
+            kotlinx.coroutines.delay(1200)
+            if (query.trim().length > 1) home.rememberQuery(query.trim())
+        }
+    }
     BackHandler(selected != null || searching || tab != Tab.Home) {
         when {
             selected != null -> home.select(null)
@@ -98,7 +104,7 @@ private fun Library(home: HomeViewModel) {
         }
     }
     if (selected != null) {
-        DetailsScreen(home, selected) { home.select(null) }
+        key(selected.libraryKey) { DetailsScreen(home, selected) { home.select(null) } }
         return
     }
     Scaffold(
@@ -115,6 +121,7 @@ private fun Library(home: HomeViewModel) {
                             when (item) {
                                 Tab.Home -> Icon(Icons.Default.Home, null)
                                 Tab.Movies -> Icon(painterResource(R.drawable.ic_film), null)
+                                Tab.Anime -> Icon(Icons.Default.Star, null)
                                 Tab.Series -> Icon(painterResource(R.drawable.ic_tv), null)
                                 Tab.Saved -> Icon(Icons.Default.Favorite, null)
                                 Tab.Downloads -> Icon(painterResource(R.drawable.ic_download), null)
@@ -177,7 +184,7 @@ private fun Library(home: HomeViewModel) {
                 }
             } else screenState.SaveableStateProvider(if (searching) "search" else tab.name) {
                 if (tab == Tab.Home && !searching) Discover(catalog, home, ::navigate)
-                else Browse(catalog, home, tab, if (searching) query else null)
+                else Browse(catalog, home, tab, if (searching) query else null) { query = it }
             }
         }
     }

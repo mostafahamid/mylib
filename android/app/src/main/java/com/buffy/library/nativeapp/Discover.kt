@@ -31,6 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 // Keep individual covers recognizable by color when a poster host is offline.
 private fun Modifier.coverBackground(index: Int) = drawBehind {
@@ -78,17 +82,47 @@ internal fun SaveButton(title: Title, home: HomeViewModel) {
 
 @Composable
 internal fun Discover(catalog: Catalog, home: HomeViewModel, navigate: (Tab) -> Unit) {
+    val lifecycle = (LocalContext.current as? MainActivity)?.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) home.updateRecent()
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val recent = remember(catalog, home.recent) {
+        home.recent.mapNotNull { name -> catalog.all.firstOrNull { it.name == name } }
+    }
+    val picks = remember(catalog, recent, home.favorites) {
+        val watched = recent + catalog.all.filter { it.libraryKey in home.favorites }
+        val dates = catalog.all.sortedByDescending { it.updated }
+        listOf(
+            "ادامهٔ تماشا" to recent,
+            "پیشنهاد برای تو" to watched.firstOrNull()?.let { catalog.related(it) }.orEmpty().filterNot { it in watched },
+            "تازه اضافه‌شده" to dates.filter { it.updated > 0 }.take(16),
+            "قسمت‌های تازه" to dates.filter { it.episodes > 0 && it.updated > 0 }.take(16),
+            "دوبلهٔ فارسی" to catalog.movies.filter { it.flags and 16 != 0 }.take(16),
+            "امتیاز بالای ۸" to catalog.all.filter { it.rating > 8 }.take(16),
+            "کالکشن‌ها" to catalog.extras.filter { it.type == 4 }.take(16)
+        ).filter { it.second.isNotEmpty() }
+    }
     val trending = remember(catalog) {
         (catalog.movies + catalog.series).filter { it.matches(30) }.sortedByDescending { it.rating }.take(18)
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         if (catalog.featured.isNotEmpty()) item {
             val pager = rememberPagerState { catalog.featured.size }
+            LaunchedEffect(pager, catalog.featured.size) {
+                while (catalog.featured.size > 1) {
+                    delay(7000)
+                    if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % catalog.featured.size)
+                }
+            }
             HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp) { i ->
                 val feature = catalog.featured[i]
                 val title = feature.title
                 Box(
-                    Modifier.fillMaxWidth().height(246.dp).clip(RoundedCornerShape(24.dp))
+                    Modifier.fillMaxWidth().height(286.dp).clip(RoundedCornerShape(24.dp))
                         .coverBackground(title.index)
                         .clickable { home.select(title) }.testTag("feature-$i")
                 ) {
@@ -121,14 +155,19 @@ internal fun Discover(catalog: Catalog, home: HomeViewModel, navigate: (Tab) -> 
                 }
             }
         }
+        picks.take(2).forEach { (name, titles) -> item { Shelf(name, titles, home) } }
+        if (catalog.anime.isNotEmpty()) item {
+            Shelf("انیمه و انیمیشن", catalog.anime.take(16), home) { navigate(Tab.Anime) }
+        }
         if (trending.isNotEmpty()) item { Shelf("محبوب این هفته", trending, home) }
         item { Shelf("تازه‌ترین فیلم‌ها", catalog.movies.take(16), home) { navigate(Tab.Movies) } }
+        picks.drop(2).forEach { (name, titles) -> item { Shelf(name, titles, home) } }
         item { Shelf("تازه‌ترین سریال‌ها", catalog.series.take(16), home) { navigate(Tab.Series) } }
     }
 }
 
 @Composable
-private fun Shelf(name: String, titles: List<Title>, home: HomeViewModel, more: (() -> Unit)? = null) {
+internal fun Shelf(name: String, titles: List<Title>, home: HomeViewModel, more: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(4.dp, 18.dp).background(Lilac, CircleShape))
@@ -154,6 +193,12 @@ private fun PosterCard(title: Title, home: HomeViewModel, modifier: Modifier = M
             Icon(Icons.Default.PlayArrow, null, tint = Lilac.copy(alpha = 0.6f), modifier = Modifier.size(42.dp))
             Artwork(title.posterUrl, Modifier.matchParentSize())
             Rating(title.rating, Modifier.align(Alignment.TopEnd).padding(7.dp))
+            val badges = listOfNotNull(title.quality.takeIf { it.isNotBlank() },
+                "دوبله".takeIf { title.flags and 16 != 0 }).joinToString(" · ")
+            if (badges.isNotEmpty()) Text(badges,
+                Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(Color(0xDB171127), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall)
             if (title.libraryKey in home.favorites) Icon(
                 Icons.Default.Favorite, "ذخیره شده", tint = Color(0xFFFF729F),
                 modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(20.dp)
@@ -161,54 +206,105 @@ private fun PosterCard(title: Title, home: HomeViewModel, modifier: Modifier = M
         }
         Text(title.name, Modifier.padding(start = 10.dp, end = 10.dp, top = 9.dp), minLines = 2, maxLines = 2,
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, lineHeight = 21.sp)
-        Text(listOfNotNull(if (title.series) "سریال" else "فیلم", title.year.takeIf { it > 0 }).joinToString("  •  "),
+        Text(listOfNotNull(title.kind, title.year.takeIf { it > 0 }).joinToString("  •  "),
             color = Muted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodySmall)
     }
 }
 
-private fun String.normalized() = lowercase().replace('ي', 'ی').replace('ك', 'ک').replace('آ', 'ا')
-    .replace('\u200c', ' ').trim()
-
 @Composable
-internal fun Browse(catalog: Catalog, home: HomeViewModel, tab: Tab, query: String?) {
-    var genre by rememberSaveable { mutableIntStateOf(-1) }
-    val titles = remember(catalog, tab, query != null) {
-        when {
-            query != null || tab == Tab.Saved -> (catalog.movies + catalog.series).sortedBy { it.index }
-            tab == Tab.Movies -> catalog.movies
-            else -> catalog.series
+private fun Choice(label: String, options: Map<String, String>, selected: String, change: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(selected != "", { open = true }, { Text(options[selected] ?: label) }, shape = CircleShape)
+        DropdownMenu(open, { open = false }, Modifier.heightIn(max = 320.dp)) {
+            DropdownMenuItem(text = { Text("همه · $label") }, onClick = { change(""); open = false })
+            options.forEach { (value, text) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = { change(value); open = false })
+            }
         }
     }
+}
+
+@Composable
+internal fun Browse(catalog: Catalog, home: HomeViewModel, tab: Tab, query: String?, onQuery: (String) -> Unit) {
+    var genre by rememberSaveable { mutableIntStateOf(-1) }
+    var year by rememberSaveable { mutableStateOf("") }
+    var rating by rememberSaveable { mutableStateOf("") }
+    var language by rememberSaveable { mutableStateOf("") }
+    var quality by rememberSaveable { mutableStateOf("") }
+    var country by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf("") }
+    var type by rememberSaveable { mutableStateOf("") }
+    val titles = when {
+        query != null || tab == Tab.Saved -> catalog.all
+        tab == Tab.Movies -> catalog.movies
+        tab == Tab.Anime -> catalog.anime
+        else -> catalog.series
+    }
+    val years = remember(catalog) {
+        catalog.all.map { it.year }.filter { it > 0 }.distinct().sortedDescending().associate { it.toString() to it.toString() }
+    }
+    val countries = remember(catalog) {
+        catalog.all.flatMap { it.countries.split(",") }.filter { it.isNotEmpty() }.distinct()
+            .associateWith { java.util.Locale("", it).getDisplayCountry(java.util.Locale("fa")) }
+            .toList().sortedBy { it.second }.toMap()
+    }
     val saved = if (tab == Tab.Saved && query == null) home.favorites else null
-    val results = remember(titles, genre, query, saved) {
-        val term = query.orEmpty().normalized()
-        titles.filter {
-            it.matches(genre) && (saved == null || it.libraryKey in saved) &&
-                (term.isEmpty() || it.name.normalized().contains(term) || it.year.toString() == term)
+    val filters = listOf(genre, year, rating, language, quality, country, sort, type, query, saved)
+    val results by produceState<List<Title>?>(null, catalog, tab, filters) {
+        if (!query.isNullOrBlank()) delay(120)
+        value = withContext(Dispatchers.Default) {
+            val bits = (quality.toIntOrNull() ?: 0) or (language.toIntOrNull() ?: 0)
+            val minimum = rating.toDoubleOrNull() ?: 0.0
+            val subset = titles.filter {
+                it.matches(genre) && (saved == null || it.libraryKey in saved) &&
+                    (year.isEmpty() || it.year.toString() == year) &&
+                    (type.isEmpty() || it.type.toString() == type) &&
+                    (country.isEmpty() || country in it.countries.split(",")) &&
+                    it.rating >= minimum && (it.flags and bits) == bits
+            }
+            findTitles(subset, query.orEmpty(), sort)
         }
     }
     Column {
+        if (query == "" && home.searches.isNotEmpty()) LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(home.searches) { term -> AssistChip({ onQuery(term) }, { Text(term) }) }
+            item { TextButton({ home.rememberQuery("") }) { Text("پاک کردن") } }
+        }
         if (saved == null) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(catalog.genres.entries.toList(), key = { it.key }) { (bit, label) ->
-                FilterChip(genre == bit, { genre = bit }, { Text(label) }, shape = CircleShape)
+            if (tab == Tab.Anime && query == null) item {
+                Choice("نوع", mapOf("2" to "انیمه", "3" to "انیمیشن"), type) { type = it }
             }
+            item {
+                Choice("ژانر", catalog.genres.filterKeys { it >= 0 }.mapKeys { it.key.toString() },
+                    genre.takeIf { it >= 0 }?.toString().orEmpty()) { genre = it.toIntOrNull() ?: -1 }
+            }
+            item { Choice("زبان", mapOf("16" to "دوبله", "32" to "زیرنویس‌دار", "64" to "چسبیده"), language) { language = it } }
+            item { Choice("کیفیت", mapOf("1" to "4K", "2" to "1080p", "4" to "720p", "8" to "480p"), quality) { quality = it } }
+            item { Choice("سال", years, year) { year = it } }
+            item { Choice("حداقل امتیاز", (5..9).associate { it.toString() to "$it+" }, rating) { rating = it } }
+            if (countries.isNotEmpty()) item { Choice("کشور", countries, country) { country = it } }
+            item { Choice("مرتب‌سازی", listOf("امتیاز", "محبوبیت", "تازه‌ها").associateWith { it }, sort) { sort = it } }
         }
-        Text("%,d عنوان".format(results.size), style = MaterialTheme.typography.bodySmall,
-            color = Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        if (results.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(if (saved != null) "با لمس قلب، فیلم یا سریال را اینجا ذخیره کنید." else "عنوانی پیدا نشد", color = Muted)
-        }
-        key(genre, query) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(144.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
-            ) {
-                items(results, key = { it.index }) { PosterCard(it, home) }
+        val rows = results
+        if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+            Text("%,d عنوان".format(rows.size), style = MaterialTheme.typography.bodySmall,
+                color = Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            if (rows.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (saved != null) "با لمس قلب، فیلم یا سریال را اینجا ذخیره کنید." else "عنوانی پیدا نشد", color = Muted)
+            }
+            key(filters) {
+                LazyVerticalGrid(columns = GridCells.Adaptive(144.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                    items(rows, key = { it.index }) { PosterCard(it, home) }
+                }
             }
         }
     }

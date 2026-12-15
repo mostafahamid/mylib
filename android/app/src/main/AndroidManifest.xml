@@ -19,6 +19,8 @@
         <activity
             android:name=".VideoPlayerActivity"
             android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:screenOrientation="sensorLandscape" />
     </application>
 </manifest>

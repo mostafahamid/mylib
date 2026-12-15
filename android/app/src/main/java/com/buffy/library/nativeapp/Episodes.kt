@@ -17,6 +17,11 @@ data class Details(
     val originalName: String,
     val backdrop: String?,
     val airDay: String,
+    val trailer: String?,
+    val cast: List<Pair<String, String?>>,
+    val status: String,
+    val next: String,
+    val introEnd: Int,
 )
 
 private fun JsonArray.source(dubbed: Boolean = false): Source? {
@@ -66,6 +71,14 @@ internal fun parseDetails(script: String, title: Title): Details {
         record["ov"]?.asString.orEmpty(),
         record["on"]?.asString.orEmpty(),
         imageUrl(record["b"]?.asString.orEmpty(), 780),
-        record["ad"]?.asString.orEmpty()
+        record["ad"]?.asString.orEmpty(),
+        record["trailer"]?.asString?.takeIf { it.startsWith("https://") },
+        record.getAsJsonArray("cast")?.map { actor ->
+            val pair = actor.asJsonArray
+            pair[0].asString to imageUrl(pair[1].asString, 185)
+        }.orEmpty(),
+        record["status"]?.asString.orEmpty(),
+        record["next"]?.asString.orEmpty(),
+        record["introEnd"]?.asInt ?: 0,
     )
 }

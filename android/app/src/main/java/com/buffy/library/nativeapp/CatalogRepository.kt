@@ -43,8 +43,23 @@ data class Title(
     val rating: Double,
     val series: Boolean,
     val categories: Long,
+    val type: Int,
+    val flags: Int,
+    val countries: String,
+    val id: String,
+    val updated: Long,
+    val episodes: Int,
 ) {
     val libraryKey: String get() = "$series/$year/$name"
+    val kind get() = listOf("فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر").getOrElse(type) { "سایر" }
+    val quality get() = when {
+        flags and 1 != 0 -> "4K"
+        flags and 2 != 0 -> "1080p"
+        flags and 4 != 0 -> "720p"
+        flags and 8 != 0 -> "480p"
+        else -> ""
+    }
+    val searchKey = normalize("$name $year")
     fun matches(bit: Int) = bit < 0 || (categories and (1L shl bit)) != 0L
 }
 
@@ -53,9 +68,18 @@ data class Feature(val title: Title, val displayName: String, val backdrop: Stri
 data class Catalog(
     val movies: List<Title>,
     val series: List<Title>,
+    val extras: List<Title>,
     val genres: Map<Int, String>,
     val featured: List<Feature>,
 ) {
+    val all = (movies + series + extras).sortedBy { it.index }
+    val anime = extras.filter { it.type == 2 || it.type == 3 }
+    fun related(title: Title) = all.asSequence().filter {
+        it != title && it.type == title.type && (it.categories and title.categories and 0x7ffffffL) != 0L
+    }.sortedByDescending {
+        java.lang.Long.bitCount(it.categories and title.categories and 0x7ffffffL) * 10 + it.rating
+    }.take(12).toList()
+
     fun genresFor(title: Title) = genres.filterKeys { it in 0..26 && title.matches(it) }.values
 }
 
@@ -103,6 +127,7 @@ internal fun parseIndex(script: String): Catalog {
     val json = line.removePrefix(prefix).trimEnd().removeSuffix(";")
     val movies = mutableListOf<Title>()
     val series = mutableListOf<Title>()
+    val extras = mutableListOf<Title>()
     JsonReader(json.reader()).use { rows ->
         rows.strictness = Strictness.STRICT
         rows.beginArray()
@@ -114,13 +139,17 @@ internal fun parseIndex(script: String): Catalog {
             val year = rows.nextInt()
             val type = rows.nextInt()
             rows.skipValue() // reserved source mask
-            rows.skipValue() // quality flags
+            val flags = rows.nextInt()
             val links = rows.nextInt()
             val shard = rows.nextInt()
             val poster = rows.nextString()
             val rating = rows.nextDouble()
             val genres = if (rows.hasNext()) rows.nextLong() else 0L
             val special = if (rows.hasNext()) rows.nextLong() else 0L
+            val countries = if (rows.hasNext()) rows.nextString() else ""
+            val id = if (rows.hasNext()) rows.nextString() else ""
+            val updated = if (rows.hasNext()) rows.nextLong() else 0L
+            val episodes = if (rows.hasNext()) rows.nextInt() else 0
             while (rows.hasNext()) rows.skipValue()
             rows.endArray()
 
@@ -129,10 +158,10 @@ internal fun parseIndex(script: String): Catalog {
             val section = when (type) {
                 0 -> movies
                 1 -> series
-                else -> continue
+                else -> extras
             }
             section.add(Title(index, shard, name, year, imageUrl(poster), rating,
-                type == 1, genres or (special shl 27)))
+                type == 1, genres or (special shl 27), type, flags, countries, id, updated, episodes))
         }
         rows.endArray()
         require(rows.peek() == JsonToken.END_DOCUMENT)
@@ -151,5 +180,5 @@ internal fun parseIndex(script: String): Catalog {
         Feature(title, data["fa"]?.asString.orEmpty().ifBlank { title.name },
             imageUrl(data["b"]?.asString.orEmpty(), 780))
     }.orEmpty()
-    return Catalog(movies, series, categories, featured)
+    return Catalog(movies, series, extras, categories, featured)
 }

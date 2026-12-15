@@ -26,6 +26,10 @@ class CatalogTest {
             val rows = JsonParser.parseString(
                 script.substringAfter("window.LIB_INDEX=").substringBefore(";\nwindow.LIB_FEATURED=")
             ).asJsonArray.map { it.asJsonArray }
+            val animation = rows.filter { it[2].asInt in 2..3 && it[5].asInt > 0 }
+            assertEquals(animation.map { it[0].asString }, actual.anime.map { it.name })
+            assertTrue(findTitles(actual.anime, "Toy Story ۲۰۱۰", "").isNotEmpty())
+            assertTrue(findTitles(actual.anime, "Storry", "").any { it.name.contains("Story") })
             listOf(actual.movies, actual.series).forEachIndexed { type, section ->
                 val expected = rows.filter { it[2].asInt == type && it[5].asInt > 0 }
                 assertEquals(expected.map { it[0].asString }, section.map { it.name })
