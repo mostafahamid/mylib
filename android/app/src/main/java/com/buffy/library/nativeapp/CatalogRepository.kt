@@ -176,7 +176,8 @@ internal fun parseIndex(script: String): Catalog {
     val featured = assignment("LIB_FEATURED")?.asJsonArray?.mapNotNull { item ->
         val data = item.asJsonObject
         val id = data["i"].asInt
-        val title = movies.binarySearchBy(id) { it.index }.let { movies.getOrNull(it) } ?: return@mapNotNull null
+        fun lookup(list: List<Title>) = list.getOrNull(list.binarySearchBy(id) { it.index })
+        val title = lookup(movies) ?: lookup(series) ?: lookup(extras) ?: return@mapNotNull null
         Feature(title, data["fa"]?.asString.orEmpty().ifBlank { title.name },
             imageUrl(data["b"]?.asString.orEmpty(), 780))
     }.orEmpty()

@@ -54,6 +54,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private var delayMs = 0L
     private var cueGeneration = 0
     private var speed = 1f
+    private var pendingPosition: Long? = null
     private fun setEpisode(index: Int) {
         queueIndex = index
         if (index < 0) {
@@ -86,6 +87,7 @@ class VideoPlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingPosition = savedInstanceState?.getLong("position")
         setEpisode(savedInstanceState?.getInt("cursor") ?: -1)
         speed = savedInstanceState?.getFloat("speed") ?: 1f
         selected = savedInstanceState?.getInt("source") ?: intent.getIntExtra("source", 0)
@@ -203,7 +205,8 @@ class VideoPlayerActivity : ComponentActivity() {
                 if (exo.currentPosition > 0 && !exo.isCurrentMediaItemLive) {
                     history.edit().putLong(key, exo.currentPosition).apply()
                 }
-                val backup = urls.indices.firstOrNull { it !in attempted }
+                val backup = urls.indices.filter { it !in attempted }
+                    .maxByOrNull { labels[it].contains("دوبله") == labels[selected].contains("دوبله") }
                 if (backup != null && !exo.isCurrentMediaItemLive) {
                     selected = backup
                     toast("تلاش با نسخهٔ دیگر · " + labels[backup])
@@ -236,7 +239,8 @@ class VideoPlayerActivity : ComponentActivity() {
                 }, delayMs)
             }
         })
-        load(history.getLong(key, 0), resume)
+        load(pendingPosition ?: history.getLong(key, 0), resume)
+        pendingPosition = null
         screen.postDelayed(checkpoint, 5000)
     }
 
@@ -366,7 +370,7 @@ class VideoPlayerActivity : ComponentActivity() {
 
     private fun savePosition() {
         val exo = player ?: return
-        if (exo.playbackState == Player.STATE_READY && !exo.isCurrentMediaItemLive) {
+        if (exo.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING) && !exo.isCurrentMediaItemLive) {
             if (exo.currentPosition < 1000) return
             history.edit().putLong(key, exo.currentPosition).putString("last:$titleName", episodeLabel)
                 .putLong("time:$titleName", System.currentTimeMillis()).apply()
@@ -374,6 +378,14 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        // A seek can put the player back into BUFFERING immediately before recreation.
+        val current = player
+        val position = when {
+            current == null || current.playerError != null -> history.getLong(key, 0)
+            current.isCurrentMediaItemLive || current.playbackState == Player.STATE_ENDED -> 0L
+            else -> current.currentPosition
+        }
+        outState.putLong("position", position)
         outState.putInt("cursor", queueIndex)
         outState.putFloat("speed", speed)
         outState.putInt("source", selected)
