@@ -254,8 +254,8 @@ function entries(cfg = settings()) {
     const title = patch.title || row.title;
     const series = patch.type ? patch.type === "series" : isSeries(row.url) || /^(دانلود )?سریال/.test(title);
     items.push({...row, title, patch, origin, series, downloads,
-      dub:patch.links ? downloads.some(x=>x.dub) : !!row.dub,
-      hsub:patch.links ? downloads.some(x=>x.hsub) : !!row.hsub});
+      dub: downloads.some(x=>x && x.dub) || !!row.dub,
+      hsub: downloads.some(x=>x && x.hsub) || !!row.hsub});
   }
   for (const [url, patch] of Object.entries(cfg.titles)) if (url.startsWith("manual:")) add({url}, "manual");
   for (const row of loadData()) add(row, "f2m");
@@ -522,7 +522,7 @@ async function api(req, res, url) {
     const body = await readBody(req);
     let target = String(body.url || "").trim();
 
-    // zardfilm pages go into zardfilm_links.json with plain link strings
+    // zardfilm pages go into zardfilm_links.json with structured links
     if (/zardfilm\.(in|com)/i.test(target)) {
       if (!/^https?:\/\//i.test(target)) target = "https://zardfilm.in" + (target.startsWith("/") ? "" : "/") + target;
       const zlist = readJson(ZDATA, []);
@@ -533,15 +533,10 @@ async function api(req, res, url) {
       } catch (e) {
         return send(res, 502, { error: "دریافت صفحه ناموفق بود: " + e.message });
       }
-      const links = new Set();
-      const re = /href=["'](https?:\/\/[^"']+)["']/gi;
-      let mm;
-      while ((mm = re.exec(zhtml)) !== null) {
-        const u = mm[1].replace(/&amp;/g, "&");
-        if (/downloadf|\/(download)\b|\.(mp4|mkv|avi|mov|webm|mp3|m4a|zip|rar|7z)(\?|$)/i.test(u)) links.add(u);
-      }
-      if (!links.size) return send(res, 422, { error: "هیچ لینک دانلودی در آن صفحه پیدا نشد" });
-      const zentry = { url: target, title: extractTitle(zhtml) || target, downloads: [...links], error: null };
+      const { extractTitle: zTitle, extractDownloads: zDownloads } = require("./zardfilm_lib.js");
+      const zlinks = zDownloads(zhtml);
+      if (!zlinks.length) return send(res, 422, { error: "هیچ لینک دانلودی در آن صفحه پیدا نشد" });
+      const zentry = { url: target, title: zTitle(zhtml) || target, downloads: zlinks, error: null };
       zlist.push(zentry);
       zlist.sort((a, b) => String(a.url).localeCompare(String(b.url)));
       writeJson(ZDATA, zlist);

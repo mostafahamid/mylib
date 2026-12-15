@@ -112,9 +112,15 @@ function flags(q) {
 function qualityFromUrl(u) {
   const t = String(u || "").toLowerCase();
   if (/2160|4k/.test(t)) return "4K 2160p";
+  if (/hq[_.\- ]?1080|1080p?[_.\- ]?hq/.test(t)) return "1080p HQ";
   if (/1080/.test(t)) return "1080p";
   if (/720/.test(t)) return "720p";
+  if (/540/.test(t)) return "540p";
   if (/480/.test(t)) return "480p";
+  if (/360/.test(t)) return "360p";
+  // zardfilm download links carry the quality as a number (3=480, 4=720, 5=1080)
+  const qm = t.match(/[?&]quality=(\d+)/);
+  if (qm) return { 5: "1080p", 4: "720p", 3: "480p", 2: "480p", 1: "480p" }[qm[1]] || "";
   return "";
 }
 
@@ -125,17 +131,28 @@ const HARD_RE = /hardsub|hard[.\-_ ]?sub|چسبیده/i;
 const SOFT_RE = /softsub|soft[.\-_ ]?sub|subbed|blusub|farsi[.\-_ ]?sub|\/sub\/|زیرنویس/i;
 const NOSUB_RE = /nosub|no[.\-_ ]?sub/i;
 
-function rank(l) {
-  const t = ((l.q || "") + " " + l.u).toLowerCase();
+function rankText(t) {
+  t = String(t || "").toLowerCase();
   if (/2160|4k|uhd/.test(t)) return 4;
   if (/1080/.test(t)) return 3;
   if (/720/.test(t)) return 2;
+  if (/540/.test(t)) return 1.5;
   if (/480/.test(t)) return 1;
+  if (/360/.test(t)) return 0.5;
+  const qm = t.match(/[?&]quality=(\d+)/);
+  if (qm) return { 5: 3, 4: 2, 3: 1, 2: 1, 1: 1 }[qm[1]] || 0;
   return 0;
+}
+
+function rank(l) {
+  return rankText((l.q || "") + " " + (l.u || ""));
 }
 
 function qLabel(l) {
   if (l.q) return l.q;
+  const t = String(l.u || "").toLowerCase();
+  if (/540/.test(t)) return "540p";
+  if (/360/.test(t)) return "360p";
   const r = rank(l);
   return r === 4 ? "4K" : r === 3 ? "1080p" : r === 2 ? "720p" : r === 1 ? "480p" : "";
 }
@@ -158,6 +175,10 @@ function isDub(l) {
 // season + episode out of "S01E02", "?season=2&episode=5" or the label "قسمت 3"
 const SE_RE = /s(\d{1,2})[.\-_ ]?e(\d{1,3})/i;
 function epInfo(l) {
+  // structured season/episode from the zardfilm parser
+  if (l.season != null && l.episode != null && +l.episode > 0) {
+    return { season: Math.max(1, +l.season), ep: +l.episode };
+  }
   const s = (l.u || "") + " " + (l.l || "");
   let m = s.match(SE_RE);
   if (m) return { season: Math.max(1, +m[1]), ep: +m[2] };
@@ -187,12 +208,15 @@ function buildSeasons(links) {
     for (const [ep, arr] of [...eps].sort((a, b) => a[0] - b[0])) {
       const byQ = new Map();
       for (const l of arr) {
-        const key = `${rank(l)}|${isDub(l) ? 1 : 0}`;
+        // keep every distinct quality (1080p and 1080p HQ are different files)
+        const key = `${qLabel(l)}|${subType(l)}|${isDub(l) ? 1 : 0}`;
         const prev = byQ.get(key);
-        if (!prev || String(l.q).length > String(prev.q).length) byQ.set(key, l);
+        if (!prev || String(l.u).length < String(prev.u).length) byQ.set(key, l);
       }
       // normal releases first, then dubbed, each best quality first
-      const sorted = [...byQ.values()].sort((a, b) => (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || rank(b) - rank(a));
+      const sorted = [...byQ.values()].sort((a, b) =>
+        (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || rank(b) - rank(a) || qLabel(a).localeCompare(qLabel(b))
+      );
       list.push([ep, sorted.map((l) => [l.u, qLabel(l), subType(l), isDub(l) ? 1 : 0])]);
     }
     out.push([season, list]);
@@ -319,12 +343,19 @@ for (const x of zf) {
   let type = c.type;
   if (type === "other" && /\/series\//.test(x.url)) type = "series";
   const list = (x.downloads || []).filter(Boolean);
-  const links = list.map((u) => ({
-    u: typeof u === "string" ? u : u.url,
-    q: typeof u === "string" ? qualityFromUrl(u) : (u.quality || "").trim(),
-    l: typeof u === "string" ? "" : (u.label || "").trim(),
-    s: 1,
-  }));
+  const links = list.map((u) => {
+    if (typeof u === "string") return { u, q: qualityFromUrl(u), l: "", s: 1 };
+    const link = {
+      u: u.url,
+      q: (u.quality || qualityFromUrl(u.url) || "").trim(),
+      l: (u.label || "").trim(),
+      s: 1,
+      d: u.dub ? 1 : 0,
+    };
+    if (u.season != null) link.season = u.season;
+    if (u.episode != null) link.episode = u.episode;
+    return link;
+  });
   push(c.title, type, links, "", posters[x.url] || "", x.url);
 }
 

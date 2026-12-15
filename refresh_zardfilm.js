@@ -5,6 +5,7 @@
 // Run: node refresh_zardfilm.js   (REFRESH_MAX_NEW caps the pages per run)
 
 const fs = require('fs');
+const { extractTitle, extractDownloads } = require('./zardfilm_lib.js');
 
 const OUT_JSON = 'zardfilm_links.json';
 const OUT_TXT = 'zardfilm_links.txt';
@@ -39,32 +40,6 @@ async function fetchText(url, retries = 4) {
     }
   }
   throw new Error('max retries');
-}
-
-function extractTitle(html) {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!m) return '';
-  return m[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-}
-
-function isDownloadLink(u) {
-  if (!u) return false;
-  if (u.includes('downloadf')) return true;
-  if (/\.(mp4|mkv|avi|mov|webm|mp3|m4a|zip|rar|7z)(\?|$)/i.test(u)) return true;
-  if (/\/download\b/i.test(u)) return true;
-  return false;
-}
-
-function extractDownloads(html) {
-  const set = new Set();
-  for (const re of [/href="(https?:\/\/[^"]+)"/gi, /href='(https?:\/\/[^']+)'/gi]) {
-    let m;
-    while ((m = re.exec(html)) !== null) {
-      const u = m[1].replace(/&amp;/g, '&');
-      if (isDownloadLink(u)) set.add(u);
-    }
-  }
-  return [...set];
 }
 
 async function main() {

@@ -19,6 +19,9 @@ fi
 echo "== quick check: new zardfilm posts =="
 bun refresh_zardfilm.js || true
 
+echo "== repair old zardfilm pages (episode/quality structure) =="
+bun repair_zardfilm.js || true
+
 echo "== quick update (new titles + dub/hardsub/imdb tags) =="
 bun refresh_f2mland.js || true
 

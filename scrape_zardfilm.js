@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { extractTitle, extractDownloads } = require('./zardfilm_lib.js');
 
 const OUT_JSON = 'zardfilm_links.json';
 const CHECKPOINT = 'zardfilm_checkpoint.json';
@@ -27,36 +28,6 @@ async function fetchText(url, retries=6) {
     }
   }
   throw new Error('max retries');
-}
-
-function extractTitle(html) {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!m) return '';
-  return m[1].replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();
-}
-
-function isDownloadLink(u) {
-  if (!u) return false;
-  if (u.includes('downloadf')) return true;
-  if (/\.(mp4|mkv|avi|mov|webm|mp3|m4a|zip|rar|7z)(\?|$)/i.test(u)) return true;
-  if (/\/download\b/i.test(u)) return true;
-  return false;
-}
-
-function extractDownloads(html) {
-  const set = new Set();
-  const re = /href="(https?:\/\/[^"]+)"/gi;
-  let m;
-  while ((m = re.exec(html)) !== null) {
-    const u = m[1];
-    if (isDownloadLink(u)) set.add(u);
-  }
-  const re2 = /href='(https?:\/\/[^']+)'/gi;
-  while ((m = re2.exec(html)) !== null) {
-    const u = m[1];
-    if (isDownloadLink(u)) set.add(u);
-  }
-  return [...set];
 }
 
 async function processUrls(urls, concurrency) {
@@ -155,7 +126,7 @@ async function main() {
   for (const r of allResults) {
     flat += '### ' + (r.title || r.url) + '\n';
     flat += 'Page: ' + r.url + '\n';
-    for (const d of r.downloads) flat += d + '\n';
+    for (const d of r.downloads) flat += (typeof d === 'string' ? d : d.url) + '\n';
     flat += '\n';
   }
   fs.writeFileSync('zardfilm_links.txt', flat);
