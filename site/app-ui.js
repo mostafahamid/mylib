@@ -12,15 +12,12 @@
   const app = document.getElementById("app");
   const bnav = document.getElementById("bnav");
   const toastEl = document.getElementById("toast");
-  const FAVK = "lib_app_favs";
-
-  let favs = [];
-  try { favs = JSON.parse(localStorage.getItem(FAVK) || "[]") || []; } catch (e) { favs = []; }
+  const favs = LIB.favorites();
   const isFav = (i) => favs.indexOf(i) !== -1;
   function toggleFav(i) {
     const k = favs.indexOf(i);
     if (k === -1) favs.push(i); else favs.splice(k, 1);
-    try { localStorage.setItem(FAVK, JSON.stringify(favs)); } catch (e) {}
+    LIB.saveFavorites(favs);
     return k === -1;
   }
 
@@ -146,7 +143,7 @@
       wrap.querySelector("#hF").textContent = it.en && it.fa && it.en !== it.fa ? it.en : "";
       wrap.querySelector("#hM").innerHTML =
         (it.y ? '<span class="chip">' + fa(it.y) + "</span>" : "") +
-        (it.r ? '<span class="chip imdb">IMDb ' + Number(it.r).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "") +
+        (it.r ? '<span class="chip imdb">TMDB ' + Number(it.r).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "") +
         (it.g || []).slice(0, 3).map((g) => '<span class="chip">' + esc(g) + "</span>").join("");
       wrap.querySelector("#hGo").onclick = () => go("#/t/" + it.i);
       const sb = wrap.querySelector("#hSave");
@@ -236,7 +233,7 @@
       railRow("فیلم‌ها", movies, "#/movies", ""),
       railRow("سریال‌ها", series, "#/series", ""),
       railRow("انیمه و انیمیشن", anime, "#/anime", ""),
-      railRow("بالاترین امتیاز", best, "", "IMDb 7.5 به بالا"),
+      railRow("بالاترین امتیاز", best, "", "TMDB 7.5 به بالا"),
     ].forEach((n) => n && app.appendChild(n));
   }
 
@@ -250,7 +247,7 @@
     let shown = 60;
 
     const rows = () => IDX.map((r, i) => ({ r, i }))
-      .filter(({ r }) => (base === "new" ? true : type == null ? true : r[2] === type))
+      .filter(({ r }) => (base === "new" ? true : type == null ? true : base === "anime" ? [2,3].includes(r[2]) : r[2] === type))
       .filter(({ r }) => (state.dub ? (r[4] & 16) !== 0 : true))
       .filter(({ r }) => (state.year ? r[1] === state.year : true));
 
@@ -396,7 +393,7 @@
 
     const g = body.querySelector("#dtG");
     (rec.g || []).forEach((x) => g.appendChild(el("span", "chip", esc(x))));
-    if (r[8]) g.appendChild(el("span", "chip imdb", "IMDb " + fa(r[8])));
+    if (r[8]) g.appendChild(el("span", "chip imdb", "TMDB " + fa(r[8])));
 
     const ov = body.querySelector("#dtOv");
     if (rec.ov) { ov.textContent = rec.ov; ov.hidden = false; }

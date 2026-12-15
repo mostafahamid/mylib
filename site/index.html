@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09111a">
-<meta name="description" content="کتابخانه من؛ جستجو و کشف فیلم، سریال، انیمه و آثار محبوب.">
-<title>کتابخانه من | تماشای دنیای فیلم و سریال</title>
+<meta name="theme-color" content="#0b0913">
+<meta name="description" content="MyLip؛ جستجو و کشف فیلم، سریال، انیمه و آثار محبوب.">
+<title>MyLip | تماشای دنیای فیلم و سریال</title>
 <link rel="preconnect" href="https://image.tmdb.org">
-<link rel="stylesheet" href="styles.css?v=48">
+<link rel="stylesheet" href="styles.css?v=200">
+<link rel="stylesheet" href="mylip.css?v=200">
 </head>
 <body class="home-mode">
 <header class="bar sitebar">
   <div class="wrap sitebar-inner">
     <div class="topline">
-      <a class="brand" href="index.html" aria-label="کتابخانه من - خانه">
-        <span class="logo"><span>ML</span></span>
+      <a class="brand" href="index.html" aria-label="MyLip - خانه">
+        <span class="logo" aria-hidden="true"></span>
         <span class="brand-txt">
-          <h1>کتابخانهٔ من</h1>
+          <h1>MyLip</h1>
           <p id="stats" class="sub">در حال بارگذاری آرشیو…</p>
         </span>
       </a>
@@ -25,27 +26,18 @@
         <a class="nav-link active" href="index.html">خانه</a>
         <a class="nav-link" href="#catalog" data-nav-type="0">فیلم‌ها</a>
         <a class="nav-link" href="#catalog" data-nav-type="1">سریال‌ها</a>
-        <a class="nav-link" href="#catalog" data-nav-type="2">انیمه و انیمیشن</a>
-        <a class="nav-link" href="#homeRails">پیشنهادها</a>
+        <a class="nav-link" href="#catalog" data-nav-type="6">انیمه و انیمیشن</a>
+        <a class="nav-link" href="#catalog" data-nav-type="7">ذخیره‌ها</a>
       </nav>
 
       <div class="search" role="search">
-        <span class="sicon" aria-hidden="true">⌕</span>
-        <input id="q" type="search" placeholder="نام فیلم یا سریال…" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="جستجوی فیلم و سریال">
+        <span class="sicon" aria-hidden="true"></span>
+        <input id="q" type="search" aria-controls="suggestions" placeholder="نام فیلم یا سریال…" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="جستجوی فیلم و سریال">
+        <div id="suggestions" hidden></div>
         <button id="clear" class="clear" hidden aria-label="پاک کردن جستجو">✕</button>
       </div>
     </div>
 
-    <div class="filterbar">
-      <div class="filter-caption"><span class="filter-mark"></span> دسته‌بندی سریع</div>
-      <div class="filters">
-        <div class="chips" id="typeChips" aria-label="نوع محتوا"></div>
-        <div class="selects">
-          <label class="select-wrap"><span>ژانر</span><select id="cat" aria-label="دسته‌بندی"><option value="-1">همه ژانرها</option></select></label>
-          <label class="select-wrap"><span>کیفیت</span><select id="qf" aria-label="کیفیت"><option value="0">همه کیفیت‌ها</option><option value="1">4K</option><option value="2">1080p</option><option value="4">720p</option><option value="8">480p</option><option value="16">دوبله فارسی</option></select></label>
-        </div>
-      </div>
-    </div>
   </div>
 </header>
 
@@ -57,13 +49,29 @@
   <section id="catalog" class="catalog-shell">
     <div class="catalog-head">
       <div>
-        <span class="eyebrow">کتابخانهٔ همیشه در حال گسترش</span>
-        <h2>همهٔ فیلم‌ها و سریال‌ها</h2>
-        <p>عنوان موردنظرت را پیدا کن، جزئیاتش را ببین و نسخهٔ مناسب تماشا را انتخاب کن.</p>
+
+        <h2 id="catalogName">جستجو در آرشیو</h2>
+
       </div>
       <div class="catalog-count" id="resultsCount"><strong>—</strong><span>عنوان در آرشیو</span></div>
     </div>
 
+        <div class="filterbar">
+
+      <div class="filters">
+        <div class="chips" id="typeChips" aria-label="نوع محتوا"></div>
+        <div class="selects">
+          <label class="select-wrap"><span>ژانر</span><select id="cat" aria-label="دسته‌بندی"><option value="-1">همه ژانرها</option></select></label>
+          <label class="select-wrap"><span>کیفیت</span><select id="qf" aria-label="کیفیت"><option value="0">همه کیفیت‌ها</option><option value="1">4K</option><option value="2">1080p</option><option value="4">720p</option><option value="8">480p</option></select></label>
+          <select id="lang" aria-label="زبان"><option value="">همه زبان‌ها</option><option value="16">دوبله فارسی</option><option value="32">زیرنویس‌دار</option><option value="64">زیرنویس چسبیده</option></select>
+          <select id="country" aria-label="کشور"><option value="">همه کشورها</option></select>
+          <select id="year" aria-label="سال"><option value="">همه سال‌ها</option></select>
+          <select id="score" aria-label="حداقل امتیاز"><option value="">امتیاز</option><option value="9">۹ به بالا</option><option value="8">۸ به بالا</option><option value="7">۷ به بالا</option><option value="6">۶ به بالا</option></select>
+          <select id="sort" aria-label="مرتب‌سازی"><option value="">سال انتشار</option><option value="new">تازه اضافه‌شده</option><option value="popular">محبوب‌ترین</option><option value="rating">بالاترین امتیاز</option></select>
+          <button type="button" class="chip" id="resetFilters">پاک کردن فیلترها</button>
+        </div>
+      </div>
+    </div>
     <nav id="pagerTop" class="pager" hidden aria-label="صفحه‌بندی بالا"></nav>
     <div id="list" class="grid" aria-live="polite"></div>
     <nav id="pagerBottom" class="pager" hidden aria-label="صفحه‌بندی پایین"></nav>
@@ -75,8 +83,8 @@
   </section>
 
   <footer class="foot site-foot">
-    <span class="foot-brand">کتابخانهٔ من</span>
-    <span>یک جای دنج برای کشف فیلم و سریال</span>
+    <span class="foot-brand">MyLip</span>
+    <a id="androidLink" hidden></a>
     <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">بازگشت به بالا ↑</a>
   </footer>
 </main>
@@ -102,8 +110,13 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
+<nav class="phone-nav" aria-label="دسترسی سریع">
+  <a href="index.html">خانه</a><a href="#catalog" data-nav-type="0">فیلم</a>
+  <a href="#catalog" data-nav-type="1">سریال</a><a href="#catalog" data-nav-type="6">انیمه</a>
+  <a href="#catalog" data-nav-type="7">ذخیره‌ها</a>
+</nav>
 <script src="data-index.js"></script>
-<script src="lib.js?v=3"></script>
-<script src="app.js?v=37"></script>
+<script src="lib.js?v=200"></script>
+<script src="app.js?v=200"></script>
 </body>
 </html>

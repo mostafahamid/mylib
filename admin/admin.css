@@ -100,3 +100,25 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
 
 .logbox { margin-top: 24px; color: var(--dim); }
 .logbox pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 260px; overflow: auto; font-size: 12px; direction: ltr; text-align: left; }
+
+:root{--bg:#0e0b17;--card:#1b1729;--line:#393047;--acc:#b69cff;--dim:#b3adc8;--text:#f6f2ff}
+body{background:radial-gradient(ellipse at 75% 0,#241938,transparent 55vh),var(--bg)}
+.stat,.card,.dlg,.logbox,.login-box{background:var(--card);border-radius:16px;border:1px solid var(--line)}
+.btn,.chip,.row button,input,select,textarea{background:#211c30;border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit}
+.btn.primary,.chip.on{background:#c2a8ff;border-color:#c2a8ff;color:#211335;font-weight:700}
+.card h3,.card p{overflow-wrap:anywhere}
+.card>div{min-width:0}
+.btn:hover,.row button:hover,input:focus,textarea:focus{border-color:var(--acc)}
+#editor{width:min(720px,94vw);max-height:92dvh;color:var(--text);padding:20px;overflow-y:auto}
+#editor::backdrop{background:#080610c9;backdrop-filter:blur(6px)}
+#editor label.fld{display:grid;gap:4px;margin:12px 0}
+#editor :is(select,textarea,input:not([type=checkbox])){width:100%;padding:8px;min-width:0}
+#editLinks{font:13px/1.9 monospace}
+textarea[readonly]{opacity:.64}
+.toggles{display:flex;flex-wrap:wrap;gap:18px}
+.toggles input{width:auto;accent-color:var(--acc)}
+#checks{max-height:140px;overflow:auto}
+.healthy{color:#8ce4b5}.unconfirmed,#editMsg{color:#ffd799}
+#appForm{flex-wrap:wrap}
+#appForm input{min-width:100px}
+@media(max-width:600px){.top,.actions{flex-wrap:wrap}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}.add{flex-wrap:wrap}.add input{min-width:0;max-width:100%}}

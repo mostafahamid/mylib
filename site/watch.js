@@ -3,7 +3,7 @@
 
   const params = new URLSearchParams(location.search);
   const rawVideoUrl = params.get("u") || "";
-  const videoUrl = safeHttpUrl(rawVideoUrl);
+  let videoUrl = rawVideoUrl && safeHttpUrl(rawVideoUrl);
   const itemIndex = params.has("i") ? Number(params.get("i")) : NaN;
   const label = params.get("title") || "";
   const seasonParam = params.get("s") || "";
@@ -236,6 +236,7 @@
   }
 
   function showPlaybackError(error, canRetry) {
+    retrySource();
     const detail = error && error.detail ? error.detail : error;
     const extra = errorText(detail);
     showMsg("پخش ویدئو ناموفق بود. ممکن است فرمت، کدک یا دسترسی سرور با پلیر سازگار نباشد. " + extra,
@@ -319,6 +320,8 @@
     on("loadstart", () => showMsg("در حال اتصال به سرور و بارگذاری ویدئو…"));
     on("loadedmetadata", () => { tickT(); refreshSubtitleMenu(element, false); });
     on("loadeddata", () => {
+      applySpeed();
+      applyCaptions();
       hideMsg();
       tickT();
       if (isMovi) refreshSubtitleMenu(element, true);
@@ -330,14 +333,15 @@
     on("seeking", tickT);
     on("seeked", tickT);
     on("playing", () => { hideMsg(); setPlayIcon("playing"); wakeUI(); });
-    on("play", () => setPlayIcon("playing"));
+    on("play", () => { cancelNext(); setPlayIcon("playing"); });
     on("pause", () => { setPlayIcon("paused"); wakeUI(); });
-    on("ended", () => { setPlayIcon("ended"); tickT(); wakeUI(); });
+    on("ended", () => { finished(); setPlayIcon("ended"); tickT(); wakeUI(); });
     on("volumechange", syncVolUI);
     on("waiting", () => showMsg("ویدئو در حال بارگذاری ادامهٔ فایل است…"));
     on("stalled", () => showMsg("دریافت ویدئو متوقف شده؛ اتصال یا دسترسی سرور را بررسی می‌کنیم…", { external: true }));
     on("error", (event) => showPlaybackError(event, true));
     on("errordisplay", (event) => {
+      retrySource();
       const detail = event && event.detail ? event.detail : {};
       const msg = [detail.title, detail.message].filter(Boolean).join(" — ") || "پلیر نتوانست این فایل را رمزگشایی کند.";
       showMsg(msg, { retry: !!detail.canTrySoftware || isMovi, external: true });
@@ -349,7 +353,7 @@
       const state = event && event.detail;
       if (state === "playing") { hideMsg(); setPlayIcon("playing"); }
       else if (state === "paused" || state === "ready") setPlayIcon("paused");
-      else if (state === "ended") setPlayIcon("ended");
+      else if (state === "ended") { setPlayIcon("ended"); finished(); }
       else if (state === "buffering") showMsg("در حال بارگذاری…");
       else if (state === "error") showPlaybackError(new Error("خطای رمزگشایی یا دریافت فایل"), isMovi);
     });
@@ -653,7 +657,7 @@
 
   document.addEventListener("keydown", (event) => {
     const player = $("#player");
-    if (!player || !player.classList.contains("on")) return;
+    if (!player || !player.classList.contains("on") || player.classList.contains("locked")) return;
     wakeUI();
     if (!media()) return;
     const target = event.target;
@@ -804,6 +808,118 @@
     });
   }
 
+  const playerBox = $("#player");
+  const count = $("#countdown");
+  let nextUrl = "";
+  let playing = null;
+  let timer = null;
+  let changing = false;
+  const attempted = new Set([videoUrl]);
+
+  async function loadVersions() {
+    const row = window.LIB_INDEX[itemIndex];
+    if (!row) return [];
+    const shard = await LIB.loadShard(row[6]);
+    const rec = shard.recs[itemIndex - shard.start];
+    if (!rec) return [];
+    const episodes = (rec.s || []).flatMap(([s, eps]) => eps.map(([e, links]) => ({s,e,links})));
+    const cursor = episodes.findIndex(ep => ep.links.some(l => l[0] === videoUrl));
+    const links = cursor < 0 ? [...(rec.dub || []), ...(rec.d || []), ...(rec.alt ? [rec.alt] : [])] : episodes[cursor].links;
+    if (!links.some(l => l[0] === videoUrl)) return [];
+    playing = episodes[cursor] || {s:0, e:0};
+    const next = episodes[cursor+1];
+    if (cursor >= 0 && next && next.s && next.e && playing.s) {
+      const current = links.find(l => l[0] === videoUrl);
+      const choices = next.links.filter(l => LIB.isPlayable(l[0]));
+      const best = choices.find(l => l[3] === current[3] && l[1] === current[1]) ||
+        choices.find(l => l[3] === current[3]) || choices[0];
+      if (best) {
+        nextUrl = LIB.watchUrl(best[0], row[0] + " · فصل " + next.s + " · قسمت " + next.e, itemIndex)
+          + "&s=" + next.s + "&e=" + next.e;
+        $("#pNext").hidden = false;
+        $("#pNext").onclick = () => location.assign(nextUrl);
+      }
+    }
+    if (rec.introEnd > 0) {
+      $("#skipIntro").hidden = false;
+      $("#skipIntro").onclick = () => { if (mTime() < rec.introEnd) mSeek(rec.introEnd); };
+    }
+    return links.filter(l => LIB.isPlayable(l[0]));
+  }
+  const versions = loadVersions().catch(() => []);
+  async function retrySource() {
+    if (changing) return;
+    changing = true;
+    const generation = loadGeneration;
+    const links = await versions;
+    const backup = links.find(l => !attempted.has(l[0]));
+    if (backup && generation === loadGeneration) {
+      resumeAt = mTime() || resumeAt;
+      videoUrl = backup[0];
+      attempted.add(videoUrl);
+      const url = new URL(location.href);
+      url.searchParams.set("u",videoUrl);
+      history.replaceState(null, "", url);
+      mountVideo(videoUrl);
+    }
+    changing = false;
+  }
+
+  function cancelNext() {
+    clearInterval(timer);
+    timer = null;
+    count.hidden = true;
+  }
+  function finished() {
+    if (timer) return;
+    LIB.history.remove(videoUrl);
+    if (playing) LIB.seen(itemIndex, playing.s, playing.e, true);
+    if (!nextUrl) return;
+    lock(false);
+    let remaining = 6;
+    count.hidden = false;
+    count.textContent = "قسمت بعد تا ۶ ثانیه · لغو";
+    timer = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) { cancelNext(); location.assign(nextUrl); }
+      else count.textContent = "قسمت بعد تا " + LIB.fa(remaining) + " ثانیه · لغو";
+    }, 1000);
+  }
+  count.onclick = cancelNext;
+  function lock(value) {
+    playerBox.classList.toggle("locked", value);
+    $("#unlock").hidden = !value;
+    wakeUI();
+  }
+  $("#lock").onclick = () => lock(true);
+  $("#unlock").onclick = () => lock(false);
+  function applySpeed() {
+    const rate = Number($("#speed").value);
+    if (MP?.player?.setPlaybackRate) MP.player.setPlaybackRate(rate);
+    else if (media()) media().playbackRate = rate;
+  }
+  $("#speed").onchange = applySpeed;
+  const cueTimes = new WeakMap();
+  function applyCaptions() {
+    playerBox.style.setProperty("--sub-size", $("#captionSize").value + "px");
+    playerBox.style.setProperty("--sub-color", $("#captionColor").value);
+    const delay = Math.min(30, Math.max(-30, Number($("#delay").value) || 0));
+    for (const track of Array.from(PV?.textTracks || [])) {
+      for (const cue of Array.from(track.cues || [])) {
+        if (!cueTimes.has(cue)) cueTimes.set(cue,[cue.startTime,cue.endTime]);
+        const [start,end] = cueTimes.get(cue);
+        cue.startTime = Math.max(0, start + delay);
+        cue.endTime = Math.max(0, end + delay);
+      }
+    }
+  }
+  $("#captions").onclick = () => {
+    $("#captionNotice").textContent = PV?.textTracks?.length ?
+      "تنظیمات برای زیرنویس متنی مرورگر اعمال می‌شود." : "این نسخه زیرنویس متنی قابل ویرایش در مرورگر ندارد.";
+    $("#captionPanel").showModal();
+  };
+  $("#captionPanel").oninput = applyCaptions;
+
   // remember where the user stopped, for the "continue watching" rail
   function saveWatchHistory() {
     if (!videoUrl) return;
@@ -818,7 +934,7 @@
     const idx = Number.isFinite(itemIndex) ? itemIndex : null;
     if (idx == null && !label) return;
     try {
-      LIB.history.save({ i: idx, u: videoUrl, t: label, s: seasonParam, e: episodeParam, at, dur });
+      LIB.history.save({ i: idx, u: videoUrl, t: label, s: playing?.s || seasonParam, e: playing?.e || episodeParam, at, dur });
     } catch (_) {}
   }
   setInterval(saveWatchHistory, 10000);

@@ -24,7 +24,7 @@
   const featuredBox = $("#featured");
   const homeRails = $("#homeRails");
   const resultsCount = $("#resultsCount");
-  const FEATURED = window.LIB_FEATURED || [];
+  const FEATURED = (window.LIB_FEATURED || []).filter(it => IDX[it.i]?.[5]);
 
   // ---------- search normalization (shared, see lib.js) ----------
   const norm = LIB.norm;
@@ -35,12 +35,14 @@
   }
 
   const state = { q: "", type: -1, qf: 0, cat: -1, page: 1 };
+  const extraFilters = ["year", "country", "score", "lang", "sort"];
   let view = [];
   let initialPage = 1;
   function urlState(mode) {
     if (DETAIL_MODE) return;
     if (mode === "read") {
       const up = new URLSearchParams(location.search);
+      for (const k of extraFilters) state[k] = up.get(k) || "";
       if (up.has("q")) state.q = up.get("q") || "";
       if (qInput) { qInput.value = state.q; if (clearBtn) clearBtn.hidden = !state.q; }
       if (up.has("type")) state.type = Number(up.get("type"));
@@ -52,6 +54,9 @@
     }
     const u = new URL(location.href);
     ["q", "type", "qf", "cat", "page"].forEach((k) => u.searchParams.delete(k));
+    for (const k of extraFilters) {
+      if (state[k]) u.searchParams.set(k, state[k]); else u.searchParams.delete(k);
+    }
     if (state.q) u.searchParams.set("q", state.q);
     if (state.type !== -1) u.searchParams.set("type", String(state.type));
     if (state.qf) u.searchParams.set("qf", String(state.qf));
@@ -85,14 +90,15 @@
     img.addEventListener("error", () => {
       attempt++;
       if (attempt === 1) {
-        img.src = POSTER_DIRECT + path;
+        img.src = LIB.posterDirect(path, 342);
         return;
       }
       img.remove();
       box.classList.add("ph");
       box.appendChild(placeholderLabel(typeCode));
     });
-    img.src = POSTER + path + "&w=342&output=webp";
+    img.addEventListener("load", () => box.classList.add("ready"));
+    img.src = LIB.posterUrl(path, 342);
     box.appendChild(img);
     return box;
   }
@@ -132,26 +138,86 @@
   }
 
   // ---------- filtering ----------
+  function near(word, term) {
+    if (/^\d+$/.test(term) || term.length < 4 || Math.abs(word.length - term.length) > 1) return false;
+    let i = 0, j = 0, changed = false;
+    while (i < word.length && j < term.length) {
+      if (word[i] === term[j]) { i++; j++; continue; }
+      if (changed) return false;
+      changed = true;
+      if (word.length >= term.length) i++;
+      if (word.length <= term.length) j++;
+    }
+    return !changed || (i === word.length && j === term.length);
+  }
+
+  const countryNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["fa"], {type:"region"}) : null;
+  const countryLabel = code => countryNames?.of(code) || code;
+  const suggestions = $("#suggestions");
+  const historyKey = "mylip-search";
+  function searches() {
+    try { return JSON.parse(localStorage.getItem(historyKey) || "[]"); } catch { return []; }
+  }
+  function rememberSearch() {
+    const term = state.q.trim();
+    if (term.length < 2) return;
+    try { localStorage.setItem(historyKey, JSON.stringify([...new Set([term, ...searches()])].slice(0, 8))); } catch {}
+  }
+  function suggest() {
+    if (!suggestions || document.activeElement !== qInput) return;
+    suggestions.replaceChildren();
+    const matches = state.q ? view.slice(0,5) : searches();
+    for (const result of matches) {
+      const button = document.createElement("button");
+      button.textContent = state.q ? IDX[result][0] : result;
+      button.onclick = () => {
+        suggestions.hidden = true;
+        if (typeof result === "number") goDetail(result);
+        else { qInput.value = state.q = result; clearBtn.hidden = false; apply(); }
+      };
+      suggestions.append(button);
+    }
+    if (!state.q && matches.length) {
+      const clearHistory = document.createElement("button");
+      clearHistory.textContent = "پاک کردن تاریخچه";
+      clearHistory.onclick = () => { localStorage.removeItem(historyKey); suggestions.hidden = true; };
+      suggestions.append(clearHistory);
+    }
+    suggestions.hidden = !matches.length;
+  }
+
   function filterRows() {
-    const toks = norm(state.q).split(" ").filter(Boolean);
-    const out = [];
+    const words = norm(state.q).split(" ").filter(Boolean);
+    const saved = new Set(readDetailFavs());
+    const candidates = [];
     for (let i = 0; i < IDX.length; i++) {
       const r = IDX[i];
-      if (state.type !== -1 && r[2] !== state.type) continue;
+      if (state.type === 6 && ![2,3].includes(r[2])) continue;
+      if (state.type === 7 && !saved.has(i)) continue;
+      if (state.type >= 0 && state.type < 6 && state.type !== r[2]) continue;
       if (state.qf && !(r[4] & state.qf)) continue;
-      if (state.cat !== -1) {
-        if (state.cat < 27) { if (!((r[9] || 0) & (1 << state.cat))) continue; }
-        else { const sb = state.cat - 27; if (!((r[10] || 0) & (1 << sb))) continue; }
+      if (state.lang && !(r[4] & Number(state.lang))) continue;
+      if (state.year && r[1] !== Number(state.year)) continue;
+      if (state.score && r[8] < Number(state.score)) continue;
+      if (state.country && !(r[11] || "").split(",").includes(state.country)) continue;
+      if (state.cat >= 0) {
+        const bit = state.cat < 27 ? state.cat : state.cat - 27;
+        if (!(r[state.cat < 27 ? 9 : 10] & (1 << bit))) continue;
       }
-      if (toks.length) {
-        const hay = NORM[i];
-        let ok = true;
-        for (const t of toks) if (!hay.includes(t)) { ok = false; break; }
-        if (!ok) continue;
-      }
-      out.push(i);
+      candidates.push(i);
     }
-    return out;
+    let out = candidates.filter(i => words.every(t => NORM[i].includes(t)));
+    if (!out.length && words.some(t => t.length >= 4)) {
+      out = candidates.filter(i => words.every(t => NORM[i].includes(t) || NORM[i].split(" ").some(w => near(w,t))));
+    }
+    const rank = r => {
+      if (!r[5]) return -1;
+      if (state.sort === "rating") return r[8];
+      if (state.sort === "popular") return (r[10] & 8 ? 12 : 0) + r[8];
+      if (state.sort === "new") return r[13] || 0;
+      return r[1];
+    };
+    return out.sort((i,j) => rank(IDX[j]) - rank(IDX[i]));
   }
 
   const TYPE_CLASS = ["movie", "series", "anime", "", "", ""];
@@ -171,7 +237,13 @@
     el.dataset.i = String(i);
     el.setAttribute("aria-label", "مشاهدهٔ جزئیات " + r[0]);
 
-    el.appendChild(posterNode(r[7], r[2], "poster"));
+    const poster = posterNode(r[7], r[2], "poster");
+    const badge = document.createElement("span");
+    badge.className = "badges";
+    const best = QCHIPS.find(([bit]) => bit < 16 && (r[4] & bit));
+    badge.textContent = !r[5] ? "بدون لینک" : [best?.[1], r[4] & 16 ? "دوبله" : ""].filter(Boolean).join(" · ");
+    if (badge.textContent) poster.append(badge);
+    el.appendChild(poster);
 
     if (r[8]) {
       const rate = document.createElement("span");
@@ -301,12 +373,55 @@
 
   function apply() {
     view = filterRows();
+    const active = state.q || state.cat !== -1 || state.type !== -1 || state.qf || extraFilters.some(k => state[k]);
+    document.body.classList.toggle("browsing", !!active);
+    const name = $("#catalogName");
+    if (name) name.textContent = state.q ? "نتایج جستجو" : state.type === 6 ? "انیمه و انیمیشن" :
+      state.type === 7 ? "ذخیره‌های من" : TYPES[state.type] || "جستجو در آرشیو";
+    document.querySelectorAll(".main-nav a, .phone-nav a").forEach(a => {
+      a.classList.toggle("active", Number(a.dataset.navType ?? -1) === state.type);
+    });
     state.page = 1;
     empty.hidden = view.length !== 0;
     renderPage();
     updateStats();
     urlState();
     window.scrollTo({ top: 0 });
+  }
+
+  if (qInput) {
+    const years = [...new Set(IDX.map(r => r[1]).filter(Boolean))].sort((a,b) => b-a);
+    years.forEach(y => $("#year").add(new Option(String(y), y)));
+    const codes = [...new Set(IDX.flatMap(r => (r[11] || "").split(",")).filter(c => /^[A-Z]{2}$/.test(c)))];
+    codes.sort((a,b) => countryLabel(a).localeCompare(countryLabel(b),"fa"));
+    codes.forEach(c => $("#country").add(new Option(countryLabel(c), c)));
+    $("#country").hidden = !codes.length;
+    for (const key of extraFilters) {
+      const field = $("#" + key);
+      field.value = state[key];
+      field.onchange = () => { state[key] = field.value; apply(); };
+    }
+    $("#resetFilters").onclick = () => location.assign("index.html#catalog");
+    qInput.addEventListener("focus", suggest);
+    qInput.addEventListener("keydown", e => {
+      if (e.key === "Escape") suggestions.hidden = true;
+      if (e.key === "Enter") {
+        clearTimeout(timer);
+        state.q = qInput.value;
+        apply();
+        rememberSearch();
+        suggestions.hidden = true;
+        qInput.blur();
+      }
+    });
+    document.addEventListener("click", e => { if (!e.target.closest(".search")) suggestions.hidden = true; });
+    const release = META.release;
+    if (release?.url?.startsWith("https://")) {
+      const link = $("#androidLink");
+      link.href = release.url;
+      link.textContent = "دانلود اندروید · " + release.version;
+      link.hidden = false;
+    }
   }
 
   // ---------- search box ----------
@@ -317,6 +432,7 @@
     timer = setTimeout(() => {
       state.q = qInput.value;
       apply();
+      suggest();
     }, 110);
   });
   if (clearBtn) clearBtn.addEventListener("click", () => {
@@ -347,6 +463,13 @@
     nav.addEventListener("click", (e) => {
       e.preventDefault();
       state.type = Number(nav.dataset.navType);
+      qInput.value = state.q = "";
+      clearBtn.hidden = true;
+      state.cat = -1;
+      state.qf = 0;
+      catSelect.value = "-1";
+      qfSelect.value = "0";
+      for (const key of extraFilters) $("#" + key).value = state[key] = "";
       if (chipsBox) chipsBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.type) === state.type));
       apply();
       const target = document.querySelector("#catalog");
@@ -423,6 +546,13 @@
   function openVersion(link, isDub) {
     if (!vmodal) return;
     versionUrl = link[0];
+    const size = $("#sizeCheck");
+    size.textContent = "بررسی حجم فایل";
+    size.onclick = async () => {
+      size.textContent = "در حال بررسی…";
+      const bytes = await LIB.fileBytes(link[0]);
+      if (versionUrl === link[0]) size.textContent = bytes ? LIB.sizeLabel(bytes) : "حجم نامشخص";
+    };
     const tags = versionTags(link, isDub);
     vTitle.textContent = tags.length ? tags.join(" · ") : "نسخهٔ انتخابی";
     vFile.textContent = fileName(link[0]) || link[0];
@@ -452,11 +582,7 @@
     });
   }
 
-  const DETAIL_FAV_KEY = "lib_app_favs";
-  function readDetailFavs() {
-    try { return JSON.parse(localStorage.getItem(DETAIL_FAV_KEY) || "[]") || []; }
-    catch (_) { return []; }
-  }
+  const readDetailFavs = LIB.favorites;
   function updateDetailSaveButton(i) {
     if (!detailSave) return;
     const saved = readDetailFavs().includes(i);
@@ -467,7 +593,8 @@
     let links = [];
     let dub = [];
     if (rec && Array.isArray(rec.s)) {
-      for (const [, eps] of rec.s) for (const [, episodeLinks] of eps) links.push(...episodeLinks);
+      const firstSeason = rec.s.find(([n]) => n > 0) || rec.s[0];
+      links = firstSeason?.[1]?.[0]?.[1] || [];
     } else if (rec) {
       links = [...(rec.d || []), ...(rec.dub || []), ...(rec.alt ? [rec.alt] : [])];
       dub = rec.dub || [];
@@ -477,6 +604,33 @@
   }
   function setDetailActions(r, rec, i) {
     const first = firstPlayableForRecord(rec);
+    const continueAt = LIB.history.read().find(x => x.i === i);
+    const trailer = $("#trailer");
+    if (trailer && rec.trailer?.startsWith("https://")) {
+      trailer.hidden = false;
+      trailer.href = rec.trailer;
+    }
+    const report = $("#report");
+    if (report) report.href = "https://github.com/mostafahamid/mylib/issues/new?" + new URLSearchParams({
+      title: "[گزارش پخش] " + r[0], body: location.href + "\nفصل و قسمت، کیفیت و شرح مشکل را وارد کنید."
+    });
+    const cast = $("#cast");
+    if (cast && rec.cast?.length) {
+      const h = document.createElement("h3");
+      h.textContent = "بازیگران";
+      const row = document.createElement("div");
+      row.className = "rail-track";
+      for (const [name, path] of rec.cast) {
+        const person = document.createElement("div");
+        person.className = "actor";
+        if (path) person.append(posterNode(path, r[2], "portrait"));
+        person.append(name);
+        row.append(person);
+      }
+      cast.replaceChildren(h, row);
+    }
+    const similar = makeHomeRail("شبیه این عنوان", "", similarTitles(i));
+    if (similar) $("#similar")?.replaceChildren(similar);
     const seasonsLink = $("#detailSeasonsLink");
     if (seasonsLink) seasonsLink.hidden = !(rec && Array.isArray(rec.s) && rec.s.length);
     if (detailPlay) {
@@ -484,10 +638,18 @@
       detailPlay.innerHTML = first
         ? `<span>▶</span> ${rec && rec.s ? "تماشای اولین قسمت" : "تماشای فیلم"}`
         : "نسخهٔ قابل پخش موجود نیست";
+      if (continueAt) detailPlay.textContent = "▶ ادامهٔ تماشا";
       detailPlay.onclick = () => {
+        if (continueAt) {
+          location.href = LIB.resumeUrl(continueAt);
+          return;
+        }
         if (!first) return;
         const label = [first[1] || "نسخهٔ انتخابی", first[2] === "soft" ? "softsub" : first[2] === "hard" ? "hardsub" : "", first[3] ? "دوبله" : ""].filter(Boolean).join(" · ");
-        location.href = "watch.html?u=" + encodeURIComponent(first[0]) + "&title=" + encodeURIComponent(r[0] + (label ? " · " + label : "")) + "&i=" + i;
+        const season = rec.s?.find(([n]) => n > 0);
+        const episode = season?.[1]?.[0]?.[0];
+        location.href = LIB.watchUrl(first[0], r[0] + " · " + label, i) +
+          (episode ? "&s=" + season[0] + "&e=" + episode : "");
       };
     }
     updateDetailSaveButton(i);
@@ -499,12 +661,12 @@
       const favs = readDetailFavs();
       const at = favs.indexOf(i);
       if (at >= 0) favs.splice(at, 1); else favs.push(i);
-      try { localStorage.setItem(DETAIL_FAV_KEY, JSON.stringify(favs)); } catch (_) {}
+      LIB.saveFavorites(favs);
       updateDetailSaveButton(i);
       toast(at >= 0 ? "از ذخیره‌ها حذف شد" : "به ذخیره‌ها اضافه شد");
     };
     if (detailShare) detailShare.onclick = async () => {
-      const shareData = { title: r[0] + " | کتابخانه من", text: "مشاهدهٔ جزئیات " + r[0], url: location.href };
+      const shareData = { title: r[0] + " | MyLip", text: "مشاهدهٔ جزئیات " + r[0], url: location.href };
       try {
         if (navigator.share) await navigator.share(shareData);
         else { await copyText(location.href); toast("پیوند صفحه کپی شد"); }
@@ -938,7 +1100,7 @@
       st.textContent = season === 0 ? "لینک بدون شمارهٔ قسمت" : `فصل ${fa(season)}`;
       const badge = document.createElement("span");
       badge.className = "acc-badge " + (complete ? "ok" : "soon");
-      badge.textContent = complete ? "کامل" : "در حال تکمیل";
+      badge.textContent = complete ? "موجود" : "در حال تکمیل";
       head.append(st, badge);
 
       const tail = document.createElement("span");
@@ -989,6 +1151,7 @@
         num.className = "acc-ep-n";
         num.textContent = ep ? `قسمت ${fa(ep)}` : "بدون شماره";
         cell.appendChild(num);
+        if (season && ep) cell.appendChild(LIB.seenButton(current.i, season, ep));
 
         if (!links.length) {
           cell.classList.add("locked");
@@ -1070,7 +1233,7 @@
     if (r[8]) {
       const rating = document.createElement("span");
       rating.className = "gchip imdb-chip";
-      rating.textContent = "★ IMDb " + fa(r[8], 1);
+      rating.textContent = "★ TMDB " + fa(r[8], 1);
       dGenres.appendChild(rating);
     }
 
@@ -1086,6 +1249,14 @@
     dOverview.hidden = false;
     dOverview.textContent = (rec && rec.ov) || "برای این عنوان خلاصه‌ای ثبت نشده است.";
 
+    for (const value of [rec.status, rec.next && "قسمت بعد · " + rec.next,
+        r[11]?.split(",").filter(Boolean).map(countryLabel).join("، ")]) {
+      if (!value) continue;
+      const chip = document.createElement("span");
+      chip.className = "gchip";
+      chip.textContent = value;
+      dGenres.append(chip);
+    }
     if (rec && rec.ad) {
       const adChip = document.createElement("span");
       adChip.className = "gchip";
@@ -1120,7 +1291,7 @@
     };
     add("نوع", TYPES[r[2]]);
     add("سال", r[1] ? fa(r[1]) : "");
-    add("امتیاز IMDb", r[8] ? fa(r[8], 1) : "");
+    add("امتیاز TMDB", r[8] ? fa(r[8], 1) : "");
     add("ژانر", rec && rec.g && rec.g.length ? rec.g.join("، ") : "");
     add("نام اصلی", rec && rec.n && rec.n !== r[0] ? rec.n : "");
     add("روز پخش", rec && rec.ad ? rec.ad : "");
@@ -1168,7 +1339,7 @@
     stopPlayer();
     queues = [];
     dTitle.textContent = r[0];
-    document.title = r[0] + " | کتابخانهٔ من";
+    document.title = r[0] + " | MyLip";
     dSub.textContent = [TYPES[r[2]], r[1] ? fa(r[1]) : "", fa(r[5]) + " نسخه"].filter(Boolean).join(" · ");
     dLinks.innerHTML = '<div class="ld">در حال بارگذاری…</div>';
     dPoster.textContent = "";
@@ -1204,7 +1375,7 @@
       return;
     }
 
-    const rows = main.map((l) => ({ l, dub: false }));
+    const rows = main.filter(l => !dub.some(d => d[0] === l[0])).map((l) => ({ l, dub: false }));
     for (const l of dub) rows.push({ l, dub: true });
     if (alt) rows.push({ l: alt, dub: false });
     rows.sort((a, b) => (b.dub ? 1 : 0) - (a.dub ? 1 : 0));
@@ -1239,8 +1410,8 @@
   }
 
   function goDetail(i) {
-    if (DETAIL_MODE) { openDetail(i); return; }
-    location.href = "details.html?i=" + i;
+    rememberSearch();
+    location.href = "details.html?i=" + i + "&id=" + encodeURIComponent(LIB.titleKey(i));
   }
 
   list.addEventListener("click", (e) => {
@@ -1281,20 +1452,18 @@
 
   // ---------- curated home rails ----------
   function makeHomeRail(title, subtitle, ids) {
-    if (!homeRails || !ids.length) return null;
+    if (!ids.length) return null;
     const section = document.createElement("section");
     section.className = "home-rail";
     const head = document.createElement("div");
     head.className = "rail-heading";
     const copy = document.createElement("div");
-    const kicker = document.createElement("span");
-    kicker.className = "rail-kicker";
-    kicker.textContent = "برای کشف بعدی";
     const h = document.createElement("h2");
     h.textContent = title;
     const p = document.createElement("p");
     p.textContent = subtitle || "";
-    copy.append(kicker, h, p);
+    copy.append(h);
+    if (subtitle) copy.append(p);
     head.appendChild(copy);
     const scroller = document.createElement("div");
     scroller.className = "rail-track";
@@ -1315,14 +1484,11 @@
     const head = document.createElement("div");
     head.className = "rail-heading";
     const copy = document.createElement("div");
-    const kicker = document.createElement("span");
-    kicker.className = "rail-kicker";
-    kicker.textContent = "ادامه بده";
     const h = document.createElement("h2");
     h.textContent = "ادامهٔ تماشا";
     const p = document.createElement("p");
     p.textContent = "از همان‌جایی که رها کردی";
-    copy.append(kicker, h, p);
+    copy.append(h, p);
     head.appendChild(copy);
     const scroller = document.createElement("div");
     scroller.className = "rail-track";
@@ -1359,17 +1525,32 @@
   function renderHomeRails() {
     if (!homeRails) return;
     homeRails.textContent = "";
-    const recent = IDX.map((_, i) => i).slice(0, 18);
-    const movies = IDX.map((r, i) => ({ r, i })).filter(x => x.r[2] === 0 && x.r[5] > 0).slice(0, 18).map(x => x.i);
-    const series = IDX.map((r, i) => ({ r, i })).filter(x => x.r[2] === 1 && x.r[5] > 0).slice(0, 18).map(x => x.i);
-    const popular = IDX.map((r, i) => ({ r, i })).filter(x => x.r[8] >= 7.5).sort((a, b) => b.r[8] - a.r[8]).slice(0, 18).map(x => x.i);
-    [
+    const available = IDX.map((_,i) => i).filter(i => IDX[i][5] > 0);
+    const take = test => available.filter(i => test(IDX[i])).slice(0,18);
+    const recent = available.filter(i => IDX[i][13]).sort((a,b) => IDX[b][13] - IDX[a][13]);
+    const seed = LIB.history.read().find(x => IDX[x.i])?.i ?? readDetailFavs()[0];
+    const rails = [
       makeResumeRail(),
-      makeHomeRail("تازه‌های کتابخانه", "عنوان‌های تازه‌تر در ابتدای آرشیو", recent),
-      makeHomeRail("سریال‌هایی برای دنبال‌کردن", "فصل‌ها و قسمت‌های در دسترس", series),
-      makeHomeRail("فیلم‌های پیشنهادی", "انتخاب‌هایی برای یک شب سینمایی", movies),
-      makeHomeRail("بالاترین امتیازها", "آثاری با امتیاز IMDb بالاتر", popular)
-    ].forEach((node) => node && homeRails.appendChild(node));
+      makeHomeRail("پیشنهاد برای تو", "", similarTitles(seed)),
+      makeHomeRail("محبوب این هفته", "", take(r => r[10] & 8)),
+      makeHomeRail("تازه اضافه‌شده", "", recent.slice(0,18)),
+      makeHomeRail("قسمت‌های تازه", "", recent.filter(i => IDX[i][14] > 0).slice(0,18)),
+      makeHomeRail("انیمه", "", take(r => r[2] === 2)),
+      makeHomeRail("انیمیشن", "", take(r => r[2] === 3)),
+      makeHomeRail("دوبلهٔ فارسی", "", take(r => r[2] === 0 && r[4] & 16)),
+      makeHomeRail("سریال‌ها", "", take(r => r[2] === 1)),
+      makeHomeRail("امتیاز بالای ۸", "", take(r => r[8] > 8)),
+      makeHomeRail("کالکشن‌ها", "", take(r => r[2] === 4))
+    ];
+    homeRails.replaceChildren(...rails.filter(Boolean));
+  }
+
+  function similarTitles(i) {
+    const row = IDX[i];
+    if (!row) return [];
+    return IDX.map((r,j) => ({j, common: (r[9] & row[9]).toString(2).split("1").length - 1}))
+      .filter(x => x.j !== i && x.common && IDX[x.j][5] && IDX[x.j][2] === row[2])
+      .sort((a,b) => b.common - a.common || IDX[b.j][8] - IDX[a.j][8]).slice(0,12).map(x => x.j);
   }
 
   // ---------- featured series carousel ----------
@@ -1384,7 +1565,7 @@
 
     const bd = document.createElement("div");
     bd.className = "feat-backdrop";
-    const bu = backdropUrl(item.b || item.p);
+    const bu = LIB.posterDirect(item.b || item.p, 1280);
     if (bu) bd.style.backgroundImage = `url("${bu}")`;
     featuredBox.appendChild(bd);
 
@@ -1417,7 +1598,7 @@
     const meta = document.createElement("div");
     meta.className = "feat-meta";
     if (item.y) { const y = document.createElement("span"); y.textContent = fa(item.y); meta.appendChild(y); }
-    if (item.r) { const imdb = document.createElement("span"); imdb.className = "imdb"; imdb.textContent = "IMDb " + fa(item.r, 1); meta.appendChild(imdb); }
+    if (item.r) { const imdb = document.createElement("span"); imdb.className = "imdb"; imdb.textContent = "TMDB " + fa(item.r, 1); meta.appendChild(imdb); }
     if (item.g && item.g.length) { const g = document.createElement("span"); g.className = "genre"; g.textContent = item.g.slice(0, 3).join("، "); meta.appendChild(g); }
     if (item.ad) { const ad = document.createElement("span"); ad.textContent = "پخش: " + item.ad; meta.appendChild(ad); }
     info.appendChild(meta);
@@ -1432,7 +1613,24 @@
     btn.className = "feat-btn";
     btn.innerHTML = 'جزئیات و تماشا <span class="feat-arrow">←</span>';
     btn.addEventListener("click", () => goDetail(item.i));
-    info.appendChild(btn);
+    const actions = document.createElement("div");
+    actions.className = "hero-actions";
+    const play = document.createElement("button");
+    play.className = "feat-btn";
+    play.textContent = "▶  پخش";
+    play.onclick = async () => {
+      play.disabled = true;
+      try {
+        const data = await loadShard(IDX[item.i][6]);
+        const link = firstPlayableForRecord(data.recs[item.i - data.start]);
+        if (link && isPlayable(link[0])) location.href = LIB.watchUrl(link[0], item.fa, item.i);
+        else goDetail(item.i);
+      } catch { goDetail(item.i); }
+      finally { play.disabled = false; }
+    };
+    btn.textContent = "جزئیات";
+    actions.append(play, btn);
+    info.append(actions);
 
     content.appendChild(info);
 
@@ -1522,7 +1720,7 @@
   if (DETAIL_MODE) {
     featuredBox.hidden = true;
     const params = new URLSearchParams(location.search);
-    const i = Number(params.get("i"));
+    const i = params.has("id") ? IDX.findIndex((r,k) => LIB.titleKey(k) === params.get("id")) : Number(params.get("i"));
     if (!isNaN(i) && i >= 0 && i < IDX.length) openDetail(i);
     else {
       dTitle.textContent = "عنوان پیدا نشد";

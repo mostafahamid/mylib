@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000">
-<title>پخش — کتابخانهٔ من</title>
-<link rel="stylesheet" href="styles.css?v=48">
+<title>پخش — MyLip</title>
+<link rel="stylesheet" href="styles.css?v=200">
+<link rel="stylesheet" href="mylip.css?v=200">
 </head>
 <body class="watch-mode">
 <div class="player on" id="player">
@@ -13,10 +14,24 @@
     <div class="gdim" id="gdim"></div>
     <div class="hud" id="hud"><b id="hudIcon"></b><span id="hudText"></span></div>
   </div>
+  <button class="pchip overlay" id="unlock" hidden>باز کردن قفل</button>
+  <button class="pchip overlay" id="countdown" hidden></button>
+  <dialog id="captionPanel" dir="rtl">
+    <form method="dialog">
+      <h3>زیرنویس قابل انتخاب</h3>
+      <label>اندازه <input type="range" min="14" max="52" value="24" id="captionSize"></label>
+      <label>رنگ <input type="color" value="#ffffff" id="captionColor"></label>
+      <label>تأخیر (ثانیه) <input type="number" step="0.25" min="-30" max="30" value="0" id="delay"></label>
+      <p id="captionNotice"></p>
+      <button class="pchip">بستن</button>
+    </form>
+  </dialog>
   <div class="pui" id="pui">
     <div class="ptop">
       <button class="icbtn" id="pClose" title="بستن" aria-label="بستن">✕</button>
       <span class="ti" id="pTitle"></span>
+      <button class="pchip" id="lock">قفل</button>
+      <button class="pchip" id="pNext" hidden>قسمت بعد</button>
       <button class="pchip" id="pPip">⧉ تصویر‌در‌تصویر</button>
     </div>
     <div class="pbot">
@@ -32,6 +47,12 @@
       </span>
       <input class="pseek" type="range" id="pSeek" dir="ltr" aria-label="زمان فیلم" min="0" max="100" step="0.1" value="0" disabled>
       <div class="pchips">
+        <select class="pchip" id="speed" aria-label="سرعت پخش">
+          <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
+        <button class="pchip" id="skipIntro" hidden>رد کردن تیتراژ</button>
+        <button class="pchip" id="captions">تنظیم زیرنویس</button>
         <select class="pchip psub" id="pSub" aria-label="انتخاب زیرنویس" hidden>
           <option value="off">زیرنویس: خاموش</option>
         </select>
@@ -52,7 +73,7 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="data-index.js"></script>
-<script src="lib.js?v=3"></script>
-<script src="watch.js?v=28"></script>
+<script src="lib.js?v=200"></script>
+<script src="watch.js?v=200"></script>
 </body>
 </html>

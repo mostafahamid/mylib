@@ -26,11 +26,16 @@ echo "== covers for titles TMDB does not have =="
 POSTER_FETCH_MAX="${POSTER_FETCH_MAX:-200}" bun enrich_posters.js || true
 
 echo "== tmdb enrich (incremental) =="
-TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY:-http://127.0.0.1:10808}" bun enrich_tmdb.js || true
-TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY:-http://127.0.0.1:10808}" bun backfill_region.js || true
-TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY:-http://127.0.0.1:10808}" bun enrich_trending.js || true
+TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun enrich_tmdb.js || true
+TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun backfill_region.js || true
+TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun enrich_trending.js || true
 
 echo "== rebuild site =="
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  curl -fsS --max-time 25 --max-filesize 12000000 https://mylib-site.pages.dev/data-index.js -o .tmp-previous.download &&
+    grep -q '^window.LIB_INDEX=' .tmp-previous.download &&
+    mv .tmp-previous.download .tmp-previous.js || echo "No previous live index, using bundled data"
+fi
 bun build_site.js
 if [ "${BUILD_APK:-0}" = "1" ]; then
   echo "== rebuild apk =="

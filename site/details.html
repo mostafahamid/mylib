@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09111a">
-<meta name="description" content="اطلاعات کامل فیلم و سریال در کتابخانه من.">
-<title>جزئیات عنوان | کتابخانه من</title>
+<meta name="theme-color" content="#0b0913">
+<meta name="description" content="اطلاعات کامل فیلم و سریال در MyLip.">
+<title>جزئیات عنوان | MyLip</title>
 <link rel="preconnect" href="https://image.tmdb.org">
-<link rel="stylesheet" href="styles.css?v=48">
+<link rel="stylesheet" href="styles.css?v=200">
+<link rel="stylesheet" href="mylip.css?v=200">
 </head>
 <body class="detail-mode">
 <script>window.DETAIL_MODE = true;</script>
 <header class="bar detail-bar">
   <div class="wrap detail-bar-inner">
     <a class="brand" href="index.html" aria-label="بازگشت به خانه">
-      <span class="logo"><span>ML</span></span>
-      <span class="brand-txt"><h1>کتابخانهٔ من</h1><p class="sub">جزئیات و نسخه‌های تماشا</p></span>
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-txt"><h1>MyLip</h1><p class="sub">جزئیات و نسخه‌های تماشا</p></span>
     </a>
     <a class="detail-back" href="index.html"><span>→</span> بازگشت به کتابخانه</a>
   </div>
@@ -39,6 +40,8 @@
           <div class="detail-actions">
             <button id="detailPlay" class="detail-primary" type="button" disabled><span>▶</span> تماشای عنوان</button>
             <button id="detailSave" class="detail-secondary" type="button"><span>＋</span> افزودن به ذخیره‌ها</button>
+            <a class="detail-secondary" id="trailer" target="_blank" rel="noopener" hidden>▶ تریلر</a>
+            <a class="detail-secondary" id="report" target="_blank" rel="noopener">گزارش خرابی</a>
             <button id="detailShare" class="detail-secondary" type="button"><span>↗</span> اشتراک‌گذاری</button>
           </div>
           <div class="detail-hint" id="detailHint">نسخه‌ها و قسمت‌های موجود در ادامهٔ صفحه نمایش داده می‌شوند.</div>
@@ -52,17 +55,18 @@
       </div>
 
       <section class="detail-overview dtab-panel on" id="detail-about" data-panel="about">
-        <div class="detail-section-title"><span>01</span><div><h2>دربارهٔ اثر</h2><p>خلاصه و اطلاعات کلی</p></div></div>
+        <div class="detail-section-title"><div><h2>دربارهٔ اثر</h2><p>خلاصه و اطلاعات کلی</p></div></div>
         <p id="dOverview" class="overview" dir="auto"></p>
+        <div id="cast"></div><div id="similar"></div>
       </section>
 
       <section class="detail-overview dtab-panel" id="detail-specs" data-panel="specs">
-        <div class="detail-section-title"><span>02</span><div><h2>مشخصات</h2><p>فقط اطلاعاتی که برای این عنوان ثبت شده است</p></div></div>
+        <div class="detail-section-title"><div><h2>مشخصات</h2><p>فقط اطلاعاتی که برای این عنوان ثبت شده است</p></div></div>
         <div id="dSpecs" class="dspecs"></div>
       </section>
 
       <section class="detail-versions dtab-panel" id="detail-versions" data-panel="versions">
-        <div class="detail-section-title"><span>02</span><div><h2>تماشا و دریافت</h2><p>کیفیت، زبان و نسخهٔ موردنظرت را انتخاب کن</p></div></div>
+        <div class="detail-section-title"><div><h2>تماشا و دریافت</h2><p>کیفیت، زبان و نسخهٔ موردنظرت را انتخاب کن</p></div></div>
         <div id="player" class="player" hidden>
           <div class="vw"><video id="vid" playsinline preload="metadata"></video><div class="vcontrols" id="vcontrols">
             <div class="vc-center"><button type="button" id="vrew" class="vc-btn" aria-label="۱۰ ثانیه عقب">⟲10</button><button type="button" id="vplay" class="vc-btn vc-play" aria-label="پخش یا توقف">▶</button><button type="button" id="vfwd" class="vc-btn" aria-label="۱۰ ثانیه جلو">10⟳</button></div>
@@ -79,18 +83,19 @@
     <div class="vmodal-panel" role="dialog" aria-modal="true" aria-labelledby="vTitle">
       <div class="vmodal-head"><h3 id="vTitle">انتخاب نسخه</h3><button type="button" class="vmodal-x" data-vclose aria-label="بستن">×</button></div>
       <p class="vmodal-file" id="vFile" dir="auto"></p>
-      <div class="vmodal-acts">
+      <button id="sizeCheck" class="chip">بررسی حجم فایل</button>
+    <div class="vmodal-acts">
         <button id="vPlay" class="vmodal-act play" type="button"><span>▶</span><b>پخش در پلیر</b><small>باز شدن در پلیر همین سایت</small></button>
         <a id="vDownload" class="vmodal-act dl" target="_blank" rel="noopener"><span>⤓</span><b>دانلود</b><small>دریافت مستقیم فایل</small></a>
         <button id="vCopy" class="vmodal-act copy" type="button"><span>⧉</span><b>کپی لینک</b><small>برای پلیر بیرونی</small></button>
       </div>
     </div>
   </div>
-  <footer class="foot site-foot detail-foot"><span class="foot-brand">کتابخانهٔ من</span><span>جزئیات، نسخه‌ها و قسمت‌های موجود برای این عنوان</span><a href="index.html">بازگشت به آرشیو</a></footer>
+  <footer class="foot site-foot detail-foot"><span class="foot-brand">MyLip</span><span>جزئیات، نسخه‌ها و قسمت‌های موجود برای این عنوان</span><a href="index.html">بازگشت به آرشیو</a></footer>
 </main>
 <div id="toast" class="toast" hidden></div>
 <script src="data-index.js"></script>
-<script src="lib.js?v=3"></script>
-<script src="app.js?v=37"></script>
+<script src="lib.js?v=200"></script>
+<script src="app.js?v=200"></script>
 </body>
 </html>

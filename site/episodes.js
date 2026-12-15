@@ -103,7 +103,7 @@
     const frag = document.createDocumentFragment();
 
     eps.forEach(([ep, links]) => {
-      const link = episodeLinks(links);
+      let link = episodeLinks(links);
       const card = document.createElement("article");
       card.className = "eps-card";
 
@@ -156,6 +156,7 @@
       const acts = document.createElement("div");
       acts.className = "eps-acts";
       if (link) {
+        if (ep) body.append(LIB.seenButton(index, activeSeason, ep));
         const b = document.createElement("a");
         b.className = "eps-watch";
         b.href = watchHref(link, activeSeason, ep);
@@ -168,6 +169,29 @@
         copy.title = "کپی لینک";
         copy.addEventListener("click", () => LIB.copyText(link[0]).then(() => toast("لینک کپی شد")));
         acts.appendChild(copy);
+        const download = document.createElement("a");
+        download.className = "eps-copy";
+        download.textContent = "↓";
+        download.title = "دانلود";
+        download.href = link[0];
+        download.rel = "noopener";
+        download.target = "_blank";
+        acts.append(download);
+        const version = document.createElement("select");
+        version.className = "ep-version";
+        version.setAttribute("aria-label", "انتخاب نسخه");
+        links.forEach((v,k) => version.add(new Option([v[1] || "نسخهٔ " + fa(k+1),
+          v[3] && "دوبله", v[2] === "hard" && "چسبیده", v[2] === "soft" && "زیرنویس"].filter(Boolean).join(" · "), k)));
+        version.value = links.indexOf(link);
+        version.onchange = () => {
+          link = links[Number(version.value)];
+          art.href = b.href = watchHref(link, activeSeason, ep);
+          download.href = link[0];
+          const badge = art.querySelector(".eps-q-badge");
+          if (badge) badge.textContent = link[1] || "";
+        };
+        body.querySelector(".eps-q-row")?.remove();
+        body.append(version);
       } else {
         const note = document.createElement("span");
         note.className = "eps-note";

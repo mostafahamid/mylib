@@ -57,6 +57,8 @@ function card(value, label) {
 async function loadStats() {
   try {
     const s = await api("/api/stats");
+    $("appVersion").value = s.release?.version || "";
+    $("appUrl").value = s.release?.url || "";
     const built = s.built ? new Date(s.built).toLocaleString("fa-IR") : "—";
     $("stats").innerHTML = [
       card(s.titles != null ? s.titles.toLocaleString("fa-IR") : "—", "عنوان در سایت"),
@@ -65,7 +67,8 @@ async function loadStats() {
       card(s.links.toLocaleString("fa-IR"), "لینک دانلود"),
       card(s.dub.toLocaleString("fa-IR"), "دوبله"),
       card(s.hsub.toLocaleString("fa-IR"), "زیرنویس‌دار"),
-      card(s.imdb.toLocaleString("fa-IR"), "با IMDb"),
+      card(s.empty.toLocaleString("fa-IR"), "مطلب بدون لینک"),
+      card(s.featured.toLocaleString("fa-IR"), "بنر منتخب"),
       card(built, "آخرین ساخت"),
     ].join("");
     if (s.lastRun) {
@@ -84,6 +87,8 @@ async function loadStats() {
 // ---------- list ----------
 function itemCard(it, fresh) {
   const tags = [];
+  if (it.hidden) tags.push('<span class="tag">مخفی</span>');
+  if (it.featured) tags.push('<span class="tag hsub">بنر منتخب</span>');
   if (it.dub) tags.push('<span class="tag dub">دوبله</span>');
   if (it.hsub) tags.push('<span class="tag hsub">زیرنویس‌دار</span>');
   if (it.series) tags.push('<span class="tag">سریال</span>');
@@ -99,7 +104,7 @@ function itemCard(it, fresh) {
   const dl = it.firstLink
     ? `<a class="dl" href="${esc(it.firstLink)}" target="_blank" rel="noopener">دانلود</a>`
     : "";
-  const all = it.firstLink ? `<a href="${esc(it.source)}" target="_blank" rel="noopener">صفحهٔ منبع</a>` : "";
+  const all = it.origin !== "manual" ? `<a href="${esc(it.source)}" target="_blank" rel="noopener">صفحهٔ منبع</a>` : "";
 
   return `<article class="card" data-url="${esc(it.url)}">
     ${poster}
@@ -109,9 +114,10 @@ function itemCard(it, fresh) {
       ${it.overview ? `<p class="overview">${esc(it.overview)}</p>` : ""}
       <div class="meta">${tags.join("")}</div>
       <div class="row">${dl}${all}
+        <button class="pos" data-edit="${esc(it.url)}">ویرایش و بررسی لینک</button>
         <button class="pos" data-pos="${esc(it.url)}" data-pos-title="${esc(it.title)}" data-pos-img="${esc(it.poster || "")}">عکس</button>
         <button class="posdel" data-posdel="${esc(it.url)}">حذف عکس</button>
-        ${fresh ? "" : '<button class="del" data-del="' + esc(it.url) + '">حذف</button>'}
+        ${fresh || it.origin !== "f2m" ? "" : '<button class="del" data-del="' + esc(it.url) + '">حذف</button>'}
       </div>
     </div>
   </article>`;
@@ -131,6 +137,8 @@ async function loadItems() {
 }
 
 $("grid").addEventListener("click", async (e) => {
+  const edit = e.target.closest("[data-edit]");
+  if (edit) return openEditor(edit.dataset.edit);
   if (cardClick(e, loadItems)) return;
   const btn = e.target.closest("[data-del]");
   if (!btn) return;
@@ -417,3 +425,87 @@ async function loadLog() {
 api("/api/stats")
   .then(showPanel)
   .catch(() => showLogin());
+
+// Keep source links intact unless the override is explicit.
+let editing, offset;
+const fields = ["title","summary","type","poster","trailer","introEnd","featured","hidden","custom"];
+const field = k => $("edit"+(k==="introEnd" ? "Intro" : k[0].toUpperCase()+k.slice(1)));
+async function openEditor(url) {
+  try {
+    const item = url ? await api("/api/editor?url="+encodeURIComponent(url)) : {links:[],custom:true};
+    editing = item;
+    const manual = !url || url.startsWith("manual:");
+    $("manualFields").hidden = !manual;
+    for (const k of fields) {
+      const el = field(k);
+      if (el.type==="checkbox") el.checked=!!item[k];
+      else el.value=item[k] || (k==="type"?"movie":k==="introEnd"?0:"");
+    }
+    $("editCustom").disabled = manual;
+    $("editLinks").value = item.links.map(x=>[x.url,x.quality || "",
+      [x.dub && "دوبله", x.hsub && "چسبیده"].filter(Boolean).join(" "),x.label || ""]
+      .map(s=>s.replace(/[\n\r|]/g," ")).join(" | ")).join("\n");
+    $("editLinks").readOnly = !item.custom;
+    $("editMsg").textContent = $("checks").textContent = "";
+    $("checkMedia").hidden = !item.links.length;
+    offset = 0;
+    $("editor").showModal();
+    $("editor").scrollTop = 0;
+    if (item.links.length) runChecks();
+  } catch(e) { $("job").textContent = e.message; }
+}
+async function runChecks() {
+  const item = editing, btn = $("checkMedia");
+  btn.disabled = true;
+  btn.textContent = "در حال بررسی فایل‌های ذخیره‌شده…";
+  try {
+    const {checks,total} = await api("/api/health",{url:item.url,start:offset});
+    if (item !== editing) return;
+    for (const result of checks) {
+      const row = document.createElement("div");
+      row.className = result.ok ? "healthy" : "unconfirmed";
+      row.textContent = (++offset).toLocaleString("fa-IR") + " · " + result.reason +
+        (result.ok && result.length ? " · " + Math.round(result.length/1048576) + " MB" : "");
+      $("checks").append(row);
+    }
+    btn.hidden = offset >= total;
+  } catch (e) {if (item === editing) $("checks").textContent = e.message;}
+  finally {
+    if (item === editing) {
+      btn.disabled = false;
+      btn.textContent = "بررسی چهار لینک بعدی";
+    }
+  }
+}
+$("manual").onclick = () => openEditor("");
+$("editCustom").onchange = () => { $("editLinks").readOnly = !$("editCustom").checked; };
+$("editClose").onclick = () => $("editor").close();
+$("checkMedia").onclick = runChecks;
+$("editForm").onsubmit = async e => {
+  e.preventDefault();
+  $("editSave").disabled = true;
+  try {
+    const body = {url:editing.url,rev:editing.rev};
+    for (const k of fields) {
+      const el=field(k);
+      body[k]=el.type==="checkbox" ? el.checked : el.value.trim();
+    }
+    if (body.custom) body.links = $("editLinks").value.split(/\r?\n/).filter(s=>s.trim()).map((line,i)=>{
+      const [url,quality,language="",label,...extra] = line.split("|").map(s=>s.trim());
+      if (extra.length || language.replace(/دوبله|چسبیده|\s/g,"")) throw Error("قالب ردیف " + (i+1) + " صحیح نیست");
+      return {url,quality,label,dub:language.includes("دوبله"),hsub:language.includes("چسبیده")};
+    });
+    await api("/api/edit",body);
+    $("editor").close();
+    await Promise.all([loadStats(),loadItems()]);
+    $("job").textContent = "ذخیره شد. برای نمایش عمومی، ساخت و انتشار را بزن.";
+  } catch(err) { $("editMsg").textContent=err.message; }
+  finally { $("editSave").disabled = false; }
+};
+$("appForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api("/api/release",{version:$("appVersion").value,href:$("appUrl").value.trim()});
+    $("releaseMsg").textContent = "اطلاعات نسخه برای انتشار بعدی ذخیره شد.";
+  } catch(err) { $("releaseMsg").textContent=err.message; }
+};

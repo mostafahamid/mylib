@@ -31,8 +31,8 @@ function loadAuth() {
     const a = JSON.parse(fs.readFileSync(AUTH_FILE, "utf8"));
     if (a.user && a.pass) return a;
   } catch (_) {}
-  const auth = { user: "admin", pass: "Mylib@2026" };
-  fs.writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2));
+  const auth = { user: "admin", pass: crypto.randomBytes(18).toString("base64url") };
+  fs.writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), {mode:0o600});
   console.log("login file created:", AUTH_FILE, "user:", auth.user);
   return auth;
 }
@@ -236,9 +236,102 @@ function posterOf(url) {
 }
 
 // what the panel shows for one entry
+const EDITS = path.join(ROOT, "catalog_edits.json");
+const {checkMedia} = require("./media_check.cjs");
+function settings() {
+  const saved = fs.existsSync(EDITS) ? JSON.parse(fs.readFileSync(EDITS, "utf8")) : {};
+  saved.titles ||= {};
+  return saved;
+}
+let zCache;
+function entries(cfg = settings()) {
+  const time = fs.statSync(ZDATA).mtimeMs;
+  if (!zCache || time !== zCache.time) zCache = {time, data:JSON.parse(fs.readFileSync(ZDATA,"utf8"))};
+  const items = [];
+  function add(row, origin) {
+    const patch = cfg.titles[row.url] || {};
+    const downloads = patch.links || row.downloads || [];
+    const title = patch.title || row.title;
+    const series = patch.type ? patch.type === "series" : isSeries(row.url) || /^(دانلود )?سریال/.test(title);
+    items.push({...row, title, patch, origin, series, downloads,
+      dub:patch.links ? downloads.some(x=>x.dub) : !!row.dub,
+      hsub:patch.links ? downloads.some(x=>x.hsub) : !!row.hsub});
+  }
+  for (const [url, patch] of Object.entries(cfg.titles)) if (url.startsWith("manual:")) add({url}, "manual");
+  for (const row of loadData()) add(row, "f2m");
+  for (const row of zCache.data) add(row, "zard");
+  return items;
+}
+function linksOf(row) {
+  return (row.downloads || []).map(x=>typeof x === "string" ? {url:x} : x).filter(x=>x?.url);
+}
+function revision(row) {
+  return crypto.createHash("sha256").update(JSON.stringify([row.patch,row.downloads])).digest("hex");
+}
+function webLink(s, secure=false) {
+  if (typeof s !== "string" || s.length > 4096 || /[\s|]/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return !u.username && !u.password && (u.protocol === "https:" || (!secure && u.protocol === "http:"));
+  } catch {return false;}
+}
+function shortText(v, n) {return String(v || "").trim().slice(0,n);}
+async function editApi(req, res, p, url) {
+  const read = req.method === "GET" && p === "/api/editor";
+  if (!read && req.method !== "POST") return send(res,405,{error:"روش نامعتبر"});
+  const b = read ? Object.fromEntries(url.searchParams) : await readBody(req);
+  const cfg = settings();
+  const bad = error => send(res,400,{error});
+  if (p === "/api/release") {
+    const version = shortText(b.version,32);
+    if (!version && !b.href) delete cfg.release;
+    else if (!version || !webLink(b.href,true)) return bad("نسخه و لینک HTTPS لازم است");
+    else cfg.release = {version, url:b.href};
+    writeJson(EDITS,cfg);
+    return send(res,200,{ok:true});
+  }
+  const row = b.url && entries(cfg).find(e=>e.url===b.url);
+  if (b.url && !row) return send(res,404,{error:"عنوان پیدا نشد"});
+  if (read && row) return send(res,200,{...row.patch,title:row.title, url:row.url,
+    custom:!!row.patch.links, links:linksOf(row).map(x=>({...x,dub:x.dub ?? row.dub,hsub:x.hsub ?? row.hsub})), rev:revision(row)});
+  if (p === "/api/health" && row) {
+    const list = linksOf(row);
+    const start = Math.max(0,Number(b.start) || 0);
+    const checks = await Promise.all(list.slice(start,start+4).map(x=>checkMedia(x.url)));
+    return send(res,200,{checks,total:list.length});
+  }
+  if (p !== "/api/edit") return bad("عنوان را انتخاب کنید");
+  if (row && revision(row) !== b.rev) return send(res,409,{error:"اطلاعات تغییر کرده، ویرایشگر را دوباره باز کنید"});
+  const id = row ? row.url : "manual:" + crypto.randomUUID();
+  const title = shortText(b.title,320);
+  if (!title) return bad("نام عنوان را وارد کنید");
+  const patch = {title, summary:shortText(b.summary,5000), trailer:shortText(b.trailer,4096),
+    featured:!!b.featured, hidden:!!b.hidden, updated:Date.now(), introEnd:Math.round(Number(b.introEnd)||0)};
+  if (patch.trailer && !webLink(patch.trailer,true)) return bad("نشانی تریلر باید HTTPS باشد");
+  if (patch.introEnd<0 || patch.introEnd>1800) return bad("زمان تیتراژ نامعتبر است");
+  if (id.startsWith("manual:")) {
+    if (!["movie","series","anime","animation","collection","other"].includes(b.type)) return bad("نوع عنوان را انتخاب کنید");
+    patch.type = b.type;
+    patch.poster = shortText(b.poster,4096);
+    if (patch.poster && !webLink(patch.poster,true)) return bad("نشانی تصویر باید HTTPS باشد");
+  } else if (title === row.title && !row.patch.title) delete patch.title;
+  if (b.custom || id.startsWith("manual:")) {
+    if (!Array.isArray(b.links) || b.links.length>5000) return bad("فهرست لینک نامعتبر است");
+    const seen = new Set();
+    patch.links = [];
+    for (const [i, d] of b.links.entries()) {
+      if (!webLink(d?.url) || seen.has(d.url)) return bad("لینک تکراری یا نامعتبر در ردیف " + (i+1));
+      seen.add(d.url);
+      patch.links.push({url:d.url, quality:shortText(d.quality,100),label:shortText(d.label,300),dub:!!d.dub,hsub:!!d.hsub});
+    }
+  }
+  cfg.titles[id] = patch;
+  writeJson(EDITS,cfg);
+  return send(res,200,{ok:true,url:id});
+}
 function view(entry) {
   const meta = metaFor(entry);
-  const downloads = (entry.downloads || []).filter((d) => d && d.url);
+  const downloads = linksOf(entry);
   const year = yearOf(entry.title);
   return {
     url: entry.url,
@@ -246,7 +339,8 @@ function view(entry) {
     titleFa: unescapeHtml(entry.title_fa || ""),
     source: entry.url,
     year,
-    series: isSeries(entry.url),
+    series: entry.series ?? isSeries(entry.url),
+    origin:entry.origin, hidden:entry.patch?.hidden, featured:entry.patch?.featured,
     dub: !!entry.dub,
     hsub: !!entry.hsub,
     imdb: entry.imdb || "",
@@ -254,11 +348,11 @@ function view(entry) {
     links: downloads.length,
     firstLink: downloads[0] ? downloads[0].url : "",
     qualities: [...new Set(downloads.map((d) => (d.quality || "").trim()).filter(Boolean))].slice(0, 6),
-    poster: meta && meta.p
+    poster: entry.patch?.poster || (meta && meta.p
       ? "https://wsrv.nl/?url=image.tmdb.org/t/p/w342" + meta.p + "&w=342&output=webp"
-      : covers()[entry.url] || "",
+      : covers()[entry.url] || ""),
     rating: meta ? Math.round(num(meta.r) * 10) / 10 : 0,
-    overview: meta ? String(meta.ov || "").slice(0, 220) : "",
+    overview: String(entry.patch?.summary || meta?.ov || "").slice(0,220),
     titleEn: meta && meta.on ? meta.on : "",
     titleTmdb: meta && meta.n ? meta.n : "",
     added: entry.added_at || "",
@@ -336,14 +430,20 @@ async function api(req, res, url) {
   const token = sessionOf(req);
   if (!token) return send(res, 401, { error: "login required" });
 
+  if (["/api/editor","/api/edit","/api/health","/api/release"].includes(p)) return editApi(req,res,p,url);
+
   if (p === "/api/logout" && req.method === "POST") {
     sessions.delete(token);
     return send(res, 200, { ok: true }, { "set-cookie": "adminsession=; Path=/; Max-Age=0" });
   }
 
   if (p === "/api/stats") {
-    const list = loadData();
+    const cfg = settings();
+    const list = entries(cfg);
     const data = {
+      empty:list.filter(e=>!e.downloads.length).length,
+      featured:list.filter(e=>e.patch.featured && !e.patch.hidden).length,
+      release:cfg.release || null,
       entries: list.length,
       links: list.reduce((n, e) => n + (e.downloads || []).length, 0),
       dub: list.filter((e) => e.dub).length,
@@ -385,7 +485,7 @@ async function api(req, res, url) {
     const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
     const filter = String(url.searchParams.get("filter") || "");
     const page = Math.max(1, Number(url.searchParams.get("page") || 1));
-    let list = loadData();
+    let list = entries();
     if (q) {
       list = list.filter((e) => {
         const hay = `${e.title || ""} ${e.title_fa || ""} ${e.url || ""} ${e.imdb || ""}`.toLowerCase();
@@ -395,8 +495,12 @@ async function api(req, res, url) {
     if (filter === "dub") list = list.filter((e) => e.dub);
     else if (filter === "hsub") list = list.filter((e) => e.hsub);
     else if (filter === "nolinks") list = list.filter((e) => !(e.downloads || []).length);
-    else if (filter === "series") list = list.filter((e) => isSeries(e.url));
-    else if (filter === "movie") list = list.filter((e) => !isSeries(e.url));
+    else if (filter === "series") list = list.filter((e) => e.series);
+    else if (filter === "featured") list = list.filter(e=>e.patch.featured);
+    else if (filter === "hidden") list = list.filter(e=>e.patch.hidden);
+    else if (filter === "manual") list = list.filter(e=>e.origin==="manual");
+    else if (filter === "anime") list = list.filter(e=>e.patch.type==="anime" || /انیمه/.test(e.title));
+    else if (filter === "movie") list = list.filter((e) => !e.series);
     list = list.slice().sort((a, b) => String(b.url).localeCompare(String(a.url)));
     const total = list.length;
     const items = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(view);
@@ -656,5 +760,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`admin panel: http://${HOST}:${PORT}`);
-  console.log(`user: ${AUTH.user}   password: ${AUTH.pass}   (change it in admin_auth.json)`);
+  console.log("Login details in", AUTH_FILE);
 });

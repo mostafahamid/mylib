@@ -2,6 +2,20 @@
 // Run: bun build_site.js
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { collectDetails, describe } from "./catalog_details.mjs";
+
+import { recoverLinks, matchSource } from "./recover_links.mjs";
+const edits = fs.existsSync("catalog_edits.json") ? JSON.parse(fs.readFileSync("catalog_edits.json", "utf8")) : {};
+const changes = edits.titles || {};
+const prior = new Map();
+const previousFile = fs.existsSync(".tmp-previous.js") ? ".tmp-previous.js" : "site/data-index.js";
+if (fs.existsSync(previousFile)) {
+  const match = fs.readFileSync(previousFile, "utf8").match(/^window\.LIB_INDEX=(.+);$/m);
+  if (match) try {
+    for (const row of JSON.parse(match[1])) if (Array.isArray(row)) prior.set(row[12] || row[0], row);
+  } catch { console.warn("Previous publication was incomplete, skipping change history"); }
+}
 import { cacheKey } from "./tmdb_util.js";
 import { zipDirectory } from "./zip_site.js";
 
@@ -197,7 +211,7 @@ function curate(rawLinks) {
     links.push(l);
   }
 
-  const episodic = links.filter((l) => epInfo(l)).length >= 3;
+  const episodic = links.some(l => l.explicit && epInfo(l)) || links.filter((l) => epInfo(l)).length >= 3;
   if (episodic) return { episodic: true, seasons: buildSeasons(links) };
 
   const byQuality = (a, b) => rank(b) - rank(a) || String(a.u).length - String(b.u).length;
@@ -253,13 +267,25 @@ try {
 } catch (_) {}
 
 const recs = new Map();
-function push(title, type, links, tfa, img) {
+function push(title, type, links, tfa, img, source) {
+  const edit = changes[source] || {};
+  if (edit.hidden) return;
+  if (edit.links) links = edit.links.map(d => ({
+    u: d.url, q: d.quality, l: d.label, d: Number(d.dub), h: Number(d.hsub), explicit: true
+  }));
   const key = title.toLowerCase();
   let r = recs.get(key);
   if (!r) {
     r = { t: title, type, links: [] };
     recs.set(key, r);
   }
+  if (!edit.links && matchSource(source)) r.match = source;
+  if (edit.title) r.display = edit.title;
+  if (edit.summary) r.summary = edit.summary;
+  if (edit.trailer) r.trailer = edit.trailer;
+  if (edit.introEnd) r.introEnd = edit.introEnd;
+  if (edit.featured) r.featured = true;
+  if (edit.updated) r.updated = Math.max(r.updated || 0, edit.updated);
   if (!r.tfa && tfa) r.tfa = tfa;
   if (!r.post && img) r.post = img;
   for (const raw of links) {
@@ -282,7 +308,7 @@ for (const x of f2m) {
     .filter((d) => d && d.url)
     .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
   // Persian name from the source, used only when the page title has no Persian
-  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "");
+  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url);
 }
 
 // ---- source 2: zardfilm ----
@@ -299,7 +325,11 @@ for (const x of zf) {
     l: typeof u === "string" ? "" : (u.label || "").trim(),
     s: 1,
   }));
-  push(c.title, type, links, "", posters[x.url] || "");
+  push(c.title, type, links, "", posters[x.url] || "", x.url);
+}
+
+for (const [source, edit] of Object.entries(changes)) {
+  if (source.startsWith("manual:") && edit.title) push(edit.title, edit.type, [], "", edit.poster, source);
 }
 
 // ---- attach TMDB metadata (optional, built by enrich_tmdb.js) ----
@@ -338,6 +368,10 @@ for (const r of rows) {
     continue;
   }
   mergeCount++;
+  for (const field of ["display","summary","featured","trailer","introEnd","match"]) {
+    if (r[field]) g[field] = r[field];
+  }
+  g.updated = Math.max(g.updated || 0, r.updated || 0);
   for (const l of r.links) if (!g.links.some((e) => e.u === l.u)) g.links.push(l);
   if (r.rawCount > g.rawCount) {
     g.rawCount = r.rawCount;
@@ -350,8 +384,16 @@ for (const r of rows) {
 console.log("merged duplicate cards:", mergeCount, "->", mergedRows.length, "cards");
 
 // ---- curate links and sort ----
+const restored = process.env.RECOVER_LINKS === "0" ? 0 : await recoverLinks(mergedRows, f2m, changes);
 for (const r of mergedRows) {
   r.cur = curate(r.links);
+  r.id = r.tm?.id ? r.tm.m + ":" + r.tm.id :
+    "local:" + createHash("sha256").update(r.type + "/" + r.t).digest("hex").slice(0,20);
+  r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
+  const before = prior.get(r.id) || prior.get(r.t) || prior.get([r.tfa, r.t].filter(Boolean).join(" "));
+  const grew = before && before[14] != null && r.episodes > before[14];
+  const fresh = prior.size && (!before || (!before[5] && r.links.length));
+  r.updated = Math.max(r.updated || 0, grew || fresh ? Date.now() : before?.[13] || 0);
   r.y = r.y || (r.tm && r.tm.y) || 0;
 }
 
@@ -389,6 +431,7 @@ for (const r of rows) {
   r.specialMask = specialMask;
 }
 
+const details = await collectDetails(rows, trending);
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of fs.readdirSync(OUT)) {
   if (/^(shards-\d+\.js|data-index\.js)$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true });
@@ -397,7 +440,7 @@ fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
 
 // Card title: add the source Persian name when the page title is Latin only.
 const HAS_FA = /[\u0600-\u06FF]/;
-const displayTitle = (r) => (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
+const displayTitle = (r) => r.display || (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
 
 const index = [];
 let totalLinks = 0;
@@ -423,7 +466,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
         if (r.tm.b) rec.b = r.tm.b;
         if (r.tm.ad) rec.ad = r.tm.ad;
       }
-      return rec;
+      return Object.assign(rec, describe(r, details[r.id]));
     }),
   };
   fs.writeFileSync(path.join(OUT, `shards-${shardNo}.js`), `window.LIB_SHARD(${shardNo},${JSON.stringify(data)});`);
@@ -434,7 +477,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       shown = [];
       for (const [, eps] of r.cur.seasons) for (const [, links] of eps) shown.push(...links);
     } else {
-      shown = [...r.cur.main, ...r.cur.dub, ...(r.cur.alt ? [r.cur.alt] : [])];
+      shown = [...new Set([...r.cur.main, ...r.cur.dub, ...(r.cur.alt ? [r.cur.alt] : [])])];
     }
     let f = 0;
     if (r.cur.episodic) {
@@ -446,6 +489,11 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       }
     } else {
       for (const l of shown) f |= flags(qLabel(l) + " " + l.u + (isDub(l) ? " dubbed" : ""));
+    }
+    for (const link of shown) {
+      const sub = Array.isArray(link) ? link[2] : subType(link);
+      if (sub === "hard") f |= 64;
+      if (sub === "soft" || sub === "hard") f |= 32;
     }
     totalLinks += shown.length;
     index.push([
@@ -460,6 +508,10 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
       r.catMask || 0,
       r.specialMask || 0,
+      (r.tm?.oc || []).join(","),
+      r.id,
+      r.updated,
+      r.episodes,
     ]);
   }
   shardNo++;
@@ -481,16 +533,16 @@ const categories = [
 // Real movies popular this month (TMDB trending), in trending order. No series.
 const byTmdbId = new Map(rows.filter((r) => r.tm && r.tm.id).map((r) => [`${r.tm.m || (r.type === "series" ? "tv" : "movie")}:${r.tm.id}`, r]));
 const monthIds = (trending.movie && trending.movie.month) ? [...trending.movie.month] : [];
-const featuredPool = [];
+const featuredPool = rows.filter(r => r.featured && r.links.length).slice(0,6);
 for (const id of monthIds) {
   const r = byTmdbId.get(`movie:${id}`);
-  if (r && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+  if (r && r.links.length && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
   if (featuredPool.length >= 6) break;
 }
 // fallback if not enough matched
 if (featuredPool.length < 6) {
   for (const r of rows) {
-    if (r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
+    if (r.links.length && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
     if (featuredPool.length >= 6) break;
   }
 }
@@ -501,18 +553,21 @@ const featuredSeries = featuredPool
     i: r._idx,
     t: r.t,
     en: (r.tm && (r.tm.on || r.tm.n)) || r.t,
-    fa: (r.tm && r.tm.n) || r.t,
+    fa: r.display || (r.tm && r.tm.n) || r.t,
     y: r.y || 0,
-    p: (r.tm && r.tm.p) || "",
+    p: (r.tm && r.tm.p) || r.post || "",
     b: (r.tm && r.tm.b) || "",
     g: (r.tm && r.tm.g) ? (r.tm.g.map((x) => GENRE_FA[x] || x)) : [],
     r: r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
-    ov: r.tm.ov,
-    ad: r.tm.ad || "",
+    ov: r.summary || r.tm?.ov || "",
+    ad: r.tm?.ad || "",
   }));
 
 const meta = {
   titles: index.length,
+  release: edits.release || null,
+  restored,
+  missing: index.filter(row=>!row[5]).length,
   links: totalLinks,
   shards: shardNo,
   perShard: PER_SHARD,

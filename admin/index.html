@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>مدیریت کتابخانه</title>
+<title>مدیریت MyLip</title>
 <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
 <main id="panel" hidden>
   <header class="top">
     <div>
-      <h1>مدیریت کتابخانه</h1>
+      <h1>مدیریت MyLip</h1>
       <p class="sub">سایت و اپ هر دو از همین داده ساخته می‌شوند.</p>
     </div>
     <button id="logout" class="btn">خروج</button>
@@ -31,6 +31,8 @@
   <section id="stats" class="stats"></section>
 
   <section class="actions">
+    <button id="manual" class="btn primary">＋ عنوان جدید</button>
+    <a class="btn" href="https://github.com/mostafahamid/mylib/issues" target="_blank" rel="noopener">گزارش‌های خرابی ↗</a>
     <button id="checkSources" class="btn primary">بررسی منابع</button>
     <button id="searchNew" class="btn">جست‌وجوی f2mland</button>
     <button id="build" class="btn">ساخت سایت</button>
@@ -39,6 +41,16 @@
     <span id="job" class="job"></span>
   </section>
 
+  <details class="logbox">
+    <summary>نسخهٔ اندروید و اطلاع‌رسانی دانلود</summary>
+    <form class="add" id="appForm">
+      <input id="appVersion" placeholder="شماره نسخه" aria-label="نسخه" dir="ltr">
+      <input id="appUrl" type="url" placeholder="https://…" aria-label="نشانی دریافت برنامه" dir="ltr">
+      <button class="btn primary">ذخیرهٔ نسخه</button>
+    </form>
+    <p class="sub">برای حذف اطلاع‌رسانی هر دو کادر را خالی بگذار. نسخه پس از ساخت و انتشار روی سایت نمایش داده می‌شود.</p>
+    <p id="releaseMsg" role="status"></p>
+  </details>
   <section id="sources" class="fresh" hidden>
     <h2>بررسی منابع <span id="sourcesCount" class="count"></span></h2>
     <p id="sourcesMsg" class="count"></p>
@@ -53,6 +65,10 @@
       <button class="chip" data-filter="hsub">زیرنویس‌دار</button>
       <button class="chip" data-filter="series">سریال</button>
       <button class="chip" data-filter="movie">فیلم</button>
+      <button class="chip" data-filter="anime">انیمه</button>
+      <button class="chip" data-filter="featured">بنرها</button>
+      <button class="chip" data-filter="manual">دستی</button>
+      <button class="chip" data-filter="hidden">مخفی</button>
       <button class="chip" data-filter="nolinks">بدون لینک</button>
     </div>
   </section>
@@ -104,6 +120,37 @@
   <p id="pdlgMsg" class="msg"></p>
 </dialog>
 
+<dialog id="editor" class="dlg">
+  <form id="editForm">
+    <h2>مدیریت عنوان و نسخه‌ها</h2>
+    <label class="fld">نام عنوان<input id="editTitle" required maxlength="320" dir="auto"></label>
+    <div id="manualFields">
+      <label class="fld">دسته<select id="editType">
+        <option value="movie">فیلم</option><option value="series">سریال</option><option value="anime">انیمه</option>
+        <option value="animation">انیمیشن</option><option value="collection">کالکشن</option><option value="other">سایر</option>
+      </select></label>
+      <label class="fld">نشانی پوستر<input id="editPoster" type="url" dir="ltr"></label>
+    </div>
+    <label class="fld">خلاصهٔ فارسی<textarea id="editSummary" maxlength="5000" rows="3" placeholder="پیش‌فرض از اطلاعات اثر"></textarea></label>
+    <label class="fld">لینک تریلر<input id="editTrailer" type="url" dir="ltr" placeholder="https://…"></label>
+    <label class="fld">پایان تیتراژ آغازین به ثانیه<input id="editIntro" type="number" min="0" max="1800" value="0"></label>
+    <div class="toggles"><label><input id="editFeatured" type="checkbox"> بنر صفحهٔ اصلی</label>
+      <label><input id="editHidden" type="checkbox"> مخفی از سایت و برنامه</label>
+      <label><input id="editCustom" type="checkbox"> جایگزینی لینک‌های منبع</label></div>
+    <label class="fld">هر نسخه در یک خط، به ترتیب لینک، کیفیت، زبان و شمارهٔ قسمت
+      <textarea id="editLinks" rows="6" wrap="off" dir="ltr" placeholder="https://... | 720p | دوبله | S01E01"></textarea>
+    </label>
+    <p class="sub">زبان می‌تواند «دوبله»، «چسبیده» یا «دوبله چسبیده» باشد. برای فیلم، شمارهٔ قسمت را خالی بگذار. با برداشتن تیک جایگزینی، لینک‌های منبع برمی‌گردند.</p>
+    <div class="dlg-acts"><button type="button" class="btn" id="checkMedia">بررسی لینک‌های ذخیره‌شده</button></div>
+    <div id="checks" role="status"></div>
+    <p class="sub">تغییرات در catalog_edits.json ذخیره می‌شود. برای انتشار خودکار بعدی، این فایل را هم در مخزن به‌روز کن.</p>
+    <p id="editMsg" class="msg" role="status"></p>
+    <div class="dlg-acts">
+      <button class="btn primary" id="editSave">ذخیرهٔ تغییرات</button>
+      <button type="button" class="btn" id="editClose">انصراف</button>
+    </div>
+  </form>
+</dialog>
 <script src="/admin.js"></script>
 </body>
 </html>

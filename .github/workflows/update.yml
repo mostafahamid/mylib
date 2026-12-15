@@ -5,7 +5,15 @@ on:
     - cron: "0 3 * * 1-6"   # quick refresh, Monday-Saturday 03:00 UTC
     - cron: "0 2 * * 0"     # full source crawl, Sunday 02:00 UTC
   push:
+    branches: [main]
     paths:
+      - "site/**"
+      - "catalog_edits.json"
+      - "catalog_details.mjs"
+      - "build_site.js"
+      - "recover_links.mjs"
+      - "link_matches.json"
+      - "update_sources.sh"
       - ".github/workflows/update.yml"
   workflow_dispatch:        # manual run
 

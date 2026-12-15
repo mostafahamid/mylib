@@ -28,6 +28,7 @@
   LIB.norm = function (s) {
     return String(s)
       .toLowerCase()
+      .replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15))
       .replace(/[يى]/g, "ی")
       .replace(/ك/g, "ک")
       .replace(/[أإآ]/g, "ا")
@@ -81,25 +82,90 @@
     });
   };
 
+  LIB.titleKey = i => {
+    const row = window.LIB_INDEX[i];
+    return row && (row[12] || [row[2], row[1], row[0]].join("/"));
+  };
+  // Store persistent identifiers alongside the numeric list used by older builds.
+  let offsets;
+  LIB.saveFavorites = items => {
+    try {
+      localStorage.setItem("lib_app_fav_ids", JSON.stringify(items.map(LIB.titleKey).filter(Boolean)));
+      localStorage.setItem("lib_app_favs", JSON.stringify(items));
+    } catch {}
+  };
+  LIB.favorites = () => {
+    try {
+      const ids = JSON.parse(localStorage.getItem("lib_app_fav_ids") || "null");
+      if (Array.isArray(ids)) {
+        if (!ids.length) return [];
+        offsets ||= new Map(window.LIB_INDEX.map((_, i) => [LIB.titleKey(i), i]));
+        return ids.map(id=>offsets.get(id)).filter(Number.isInteger);
+      }
+      const old = JSON.parse(localStorage.getItem("lib_app_favs") || "[]");
+      const items = old.filter(i=>Number.isInteger(i) && LIB.titleKey(i));
+      if (items.length) LIB.saveFavorites(items);
+      return items;
+    } catch {return [];}
+  };
+  LIB.seen = (i, season, episode, value) => {
+    const key = ["seen", LIB.titleKey(i), season || 0, episode || 0].join(":");
+    try {
+      if (value === true) localStorage.setItem(key, "1");
+      if (value === false) localStorage.removeItem(key);
+      return localStorage.getItem(key) === "1";
+    } catch { return false; }
+  };
+
   // Watch history, shared by the site and the app UI. Newest first, max 24.
   LIB.HIST_KEY = "lib_watch_history";
   LIB.history = {
     read() {
       try {
         const list = JSON.parse(localStorage.getItem(LIB.HIST_KEY) || "[]");
-        return Array.isArray(list) ? list.filter((x) => x && x.u) : [];
+        if (!Array.isArray(list)) return [];
+        return list.filter(x => x && x.u).map(x => {
+          if (x.id && x.id !== LIB.titleKey(x.i)) x.i = window.LIB_INDEX.findIndex((_,i) => LIB.titleKey(i) === x.id);
+          return x;
+        }).filter(x => x.i !== -1);
       } catch (_) { return []; }
     },
     save(entry) {
       if (!entry || !entry.u) return;
       const list = LIB.history.read().filter((x) => x.u !== entry.u);
-      list.unshift(Object.assign({ ts: Date.now() }, entry));
+      list.unshift(Object.assign({ ts: Date.now(), id: LIB.titleKey(entry.i) }, entry));
       try { localStorage.setItem(LIB.HIST_KEY, JSON.stringify(list.slice(0, 24))); } catch (_) {}
     },
     remove(url) {
       const list = LIB.history.read().filter((x) => x.u !== url);
       try { localStorage.setItem(LIB.HIST_KEY, JSON.stringify(list)); } catch (_) {}
     }
+  };
+
+  LIB.seenButton = (i,s,e) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "seen-toggle";
+    function update(seen) {
+      button.textContent = seen ? "✓ دیده‌ام" : "دیده‌ام";
+      button.setAttribute("aria-pressed", String(seen));
+    }
+    update(LIB.seen(i,s,e));
+    button.onclick = () => update(LIB.seen(i,s,e,!LIB.seen(i,s,e)));
+    return button;
+  };
+  LIB.resumeUrl = entry => {
+    const params = new URLSearchParams({ u:entry.u, title:entry.t, i:entry.i, at: Math.floor(entry.at) });
+    if (entry.s) params.set("s",entry.s);
+    if (entry.e) params.set("e",entry.e);
+    return "watch.html?" + params;
+  };
+  LIB.sizeLabel = n => LIB.fa(n / 1048576, 1) + " مگابایت";
+  LIB.fileBytes = async url => {
+    try {
+      const res = await fetch(url, {method:"HEAD", signal:AbortSignal.timeout(7000)});
+      return res.ok && !res.headers.get("content-type")?.includes("text/") ? Number(res.headers.get("content-length")) : 0;
+    } catch { return 0; }
   };
 
   LIB.copyText = function (text) {
