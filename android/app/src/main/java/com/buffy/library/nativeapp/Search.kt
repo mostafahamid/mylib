@@ -8,7 +8,7 @@ internal fun normalize(text: String): String = text.lowercase().replace('ي','ی
 
 // Accept one letter replaced, inserted or missing in a word.
 private fun near(word: String, term: String): Boolean {
-    if (kotlin.math.abs(word.length - term.length) > 1 || term.length < 4) return false
+    if (kotlin.math.abs(word.length - term.length) > 1 || term.length < 4 || term.all { it.isDigit() }) return false
     var i = 0
     var j = 0
     var changed = false

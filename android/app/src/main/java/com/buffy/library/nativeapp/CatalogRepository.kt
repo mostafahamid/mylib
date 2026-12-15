@@ -71,6 +71,7 @@ data class Catalog(
     val extras: List<Title>,
     val genres: Map<Int, String>,
     val featured: List<Feature>,
+    val release: Pair<String, String>? = null,
 ) {
     val all = (movies + series + extras).sortedBy { it.index }
     val anime = extras.filter { it.type == 2 || it.type == 3 }
@@ -181,5 +182,11 @@ internal fun parseIndex(script: String): Catalog {
         Feature(title, data["fa"]?.asString.orEmpty().ifBlank { title.name },
             imageUrl(data["b"]?.asString.orEmpty(), 780))
     }.orEmpty()
-    return Catalog(movies, series, extras, categories, featured)
+    val release = assignment("LIB_META")?.asJsonObject?.get("release")?.takeIf { it.isJsonObject }
+        ?.asJsonObject?.let {
+            val url = it["url"]?.asString.orEmpty()
+            val name = it["version"]?.asString.orEmpty()
+            if (url.startsWith("https://") && name.isNotBlank()) name to url else null
+        }
+    return Catalog(movies, series, extras, categories, featured, release)
 }

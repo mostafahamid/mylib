@@ -110,6 +110,15 @@ internal fun Discover(catalog: Catalog, home: HomeViewModel, navigate: (Tab) -> 
         (catalog.movies + catalog.series).filter { it.matches(30) }.sortedByDescending { it.rating }.take(18)
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        catalog.release?.let { (version, url) ->
+            item {
+                val context = LocalContext.current
+                val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                if (version != installed) TextButton(onClick = {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("نسخهٔ منتشرشدهٔ MyLip · $version ↗") }
+            }
+        }
         if (catalog.featured.isNotEmpty()) item {
             val pager = rememberPagerState { catalog.featured.size }
             LaunchedEffect(pager, catalog.featured.size) {
@@ -157,7 +166,10 @@ internal fun Discover(catalog: Catalog, home: HomeViewModel, navigate: (Tab) -> 
         }
         picks.take(2).forEach { (name, titles) -> item { Shelf(name, titles, home) } }
         if (catalog.anime.isNotEmpty()) item {
-            Shelf("انیمه و انیمیشن", catalog.anime.take(16), home) { navigate(Tab.Anime) }
+            Shelf("انیمه", catalog.anime.filter { it.type == 2 }.take(16), home) { navigate(Tab.Anime) }
+        }
+        item {
+            Shelf("انیمیشن", catalog.anime.filter { it.type == 3 }.take(16), home) { navigate(Tab.Anime) }
         }
         if (trending.isNotEmpty()) item { Shelf("محبوب این هفته", trending, home) }
         item { Shelf("تازه‌ترین فیلم‌ها", catalog.movies.take(16), home) { navigate(Tab.Movies) } }
