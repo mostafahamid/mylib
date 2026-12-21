@@ -43,7 +43,16 @@
   // search text for one index row: title + persian title
   LIB.normRow = (row) => LIB.norm(row[0]) + (row[1] ? " " + row[1] : "");
 
-  LIB.isPlayable = (u) => /\.(mp4|mkv|webm|m4v|mov|ts|m3u8)(\?|$)/i.test(String(u));
+  LIB.isPlayable = (value) => {
+    try {
+      const url = new URL(value);
+      if (!["https:", "http:"].includes(url.protocol)) return false;
+      if (/\.(mp4|mkv|webm|m4v|mov|ts|m3u8)$/i.test(url.pathname)) return true;
+      // Some episode downloads use an ID as the filename and declare MP4 in the query.
+      return /(^|\.)gapfilm\.ir$/i.test(url.hostname) &&
+        /^\/download\//i.test(url.pathname) && url.searchParams.get("format")?.toLowerCase() === "mp4";
+    } catch { return false; }
+  };
 
   // Keep dubbed and subtitled versions apart. `rec.dub` holds the dubbed
   // links, so the arrays are compared by identity.

@@ -180,20 +180,33 @@
   LIB.attachPreview = (video, src, start, fail, muted = false) => {
     let hls, disposed = false;
     video.onerror = fail;
-    if (src.includes(".m3u8") && !video.canPlayType("application/vnd.apple.mpegurl")) {
-      loadHls().then(Hls => {
-        if (disposed) return;
-        if (!Hls.isSupported()) throw Error("Unsupported player");
-        hls = new Hls({maxBufferLength:muted ? 5 : 20, capLevelToPlayerSize:true});
-        hls.on(Hls.Events.ERROR, (_,error) => { if (error.fatal && !disposed) fail(); });
-        hls.on(Hls.Events.MANIFEST_PARSED,start);
-        hls.loadSource(src);
-        hls.attachMedia(video);
-      }).catch(() => { if (!disposed) fail(); });
-    } else {
+    const playlist = src.includes(".m3u8");
+    const native = playlist && video.canPlayType("application/vnd.apple.mpegurl");
+    let triedNative = false;
+    function direct() {
+      if (disposed) return;
+      if (triedNative || (playlist && !native)) { fail(); return; }
+      triedNative = true;
+      hls?.destroy();
+      hls = null;
+      video.onerror = fail;
       video.src = src;
       start();
     }
+    // Chromium reports "maybe" for HLS even when cross-origin segments
+    // cannot be loaded by its native player. Prefer MSE in that case.
+    if (playlist && native !== "probably" && window.MediaSource) {
+      video.onerror = direct;
+      loadHls().then(Hls => {
+        if (disposed) return;
+        if (!Hls.isSupported()) return direct();
+        hls = new Hls({maxBufferLength:muted ? 5 : 20, capLevelToPlayerSize:true});
+        hls.on(Hls.Events.ERROR, (_,error) => { if (error.fatal && hls) direct(); });
+        hls.on(Hls.Events.MANIFEST_PARSED,start);
+        hls.loadSource(src);
+        hls.attachMedia(video);
+      }).catch(direct);
+    } else direct();
     return () => {
       disposed = true;
       video.onerror = null;

@@ -133,3 +133,17 @@ test("home teasers reference their own title, artwork, year and playlist", () =>
     assert.match(item.preview,/^https:\/\/play-edge\.itunes\.apple\.com\/.+playlist\.m3u8\?/);
   }
 });
+
+import {runInNewContext} from "node:vm";
+
+test("the selected dubbed MP4 download remains playable without a file extension", () => {
+  const window = {};
+  runInNewContext(readFileSync(new URL("../site/lib.js",import.meta.url),"utf8"),{window,URL});
+  const {isPlayable,watchUrl} = window.LIB;
+  const url = "https://cdn.gapfilm.ir/download/ZARDFILM/123?season=1&episode=2&format=mp4&quality=5";
+  assert.equal(isPlayable(url),true);
+  assert.equal(isPlayable(url.replace("gapfilm.ir","notgapfilm.ir")),false);
+  assert.equal(isPlayable(url.replace("mp4","zip")),false);
+  assert.equal(isPlayable("https://example.org/video.mkv?key=1"),true);
+  assert.equal(new URL(watchUrl(url,"test",1),"https://example.org").searchParams.get("u"),url);
+});
