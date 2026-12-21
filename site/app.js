@@ -214,8 +214,8 @@
       if (!r[5]) return -1;
       if (state.sort === "rating") return r[8];
       if (state.sort === "popular") return (r[10] & 8 ? 12 : 0) + r[8];
-      if (state.sort === "new") return r[13] || 0;
-      return r[1];
+      if (state.sort === "year") return r[1];
+      return r[13] || 0;
     };
     return out.sort((i,j) => rank(IDX[j]) - rank(IDX[i]));
   }

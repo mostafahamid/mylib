@@ -21,6 +21,9 @@ concurrency:
   group: library-update
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -46,3 +49,23 @@ jobs:
         run: |
           echo "mode: QUICK=$QUICK"
           bash update_sources.sh
+
+      # The site data holds the added/updated date of every title (row[13]).
+      # Save the built site and the refreshed sources in the repo, so the order
+      # "newest added first" and the new titles stay after the next cloud run.
+      - name: Save library state in the repo
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in site f2mland_links.json zardfilm_links.json f2mland_links.txt zardfilm_links.txt \
+            f2mland_checkpoint.json zardfilm_checkpoint.json posters.json posters_manual.json \
+            tmdb_cache.json trending.json catalog_edits.json link_matches.json catalog_details.json; do
+            if [ -e "$f" ]; then git add -A -- "$f"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "no library changes to save"
+          else
+            git commit -m "Auto update library data [skip ci]"
+            git push
+          fi

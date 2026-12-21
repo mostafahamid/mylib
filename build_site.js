@@ -428,7 +428,8 @@ for (const r of mergedRows) {
   r.y = r.y || (r.tm && r.tm.y) || 0;
 }
 
-rows = mergedRows.sort((a, b) => (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
+// newest added or updated first, then the rest by release year
+rows = mergedRows.sort((a, b) => (b.updated > 0) - (a.updated > 0) || (b.updated || 0) - (a.updated || 0) || (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
 rows.forEach((r, i) => (r._idx = i));
 
 // ---- category mask per title (genres + region + trending) ----
