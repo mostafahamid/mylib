@@ -1,6 +1,7 @@
 // Builds site/data-index.js + site/shards-N.js from f2mland_links.json + zardfilm_links.json
 // Run: bun build_site.js
-import { fillStories } from "./story_lookup.mjs";
+import { refreshPreviews } from "./refresh_previews.mjs";
+import { fillStories, translateStories } from "./story_lookup.mjs";
 import sourceMedia from "./source_media.cjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -471,12 +472,20 @@ for (const r of rows) {
   r.specialMask = specialMask;
 }
 
+if (Number(process.env.PREVIEW_LIMIT) > 0) await refreshPreviews(rows,Number(process.env.PREVIEW_LIMIT));
+const previews = JSON.parse(fs.readFileSync("previews.json","utf8"));
+const previewIndex = JSON.parse(fs.readFileSync("preview-index.json","utf8"));
 const details = await collectDetails(rows, trending);
 const persian = fs.existsSync("stories_fa.json") ? JSON.parse(fs.readFileSync("stories_fa.json","utf8")) : {};
+for (const row of rows) {
+  if (previewIndex[row.id]?.[0] === row.y && previews[row.id]) row.preview = previews[row.id];
+  if (!row.summary && details[row.id]?.overview) row.summary = details[row.id].overview;
+}
 await fillStories(rows,persian);
+if (Number(process.env.TRANSLATE_LIMIT) > 0) await translateStories(rows,persian,Number(process.env.TRANSLATE_LIMIT));
 for (const row of rows) {
   if (!row.summary && persian[row.t]) row.summary = persian[row.t];
-  if (!row.summary && !/[آ-ی]/.test(row.tm?.ov || "") && persian[row.id]) row.summary = persian[row.id];
+  if (!/[آ-ی]/.test(row.summary || row.tm?.ov || "") && persian[row.id]) row.summary = persian[row.id];
 }
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of fs.readdirSync(OUT)) {
@@ -512,6 +521,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
         if (r.tm.b) rec.b = r.tm.b;
         if (r.tm.ad) rec.ad = r.tm.ad;
       }
+      if (r.preview) rec.preview = r.preview;
       return Object.assign(rec, describe(r, details[r.id]));
     }),
   };
@@ -575,40 +585,42 @@ const categories = [
   ...GENRE_LIST.map((g) => ({ label: GENRE_FA[g] || g, bit: GENRE_BIT[g] })),
 ];
 
-// ---------- featured movies for the home carousel ----------
-// Real movies popular this month (TMDB trending), in trending order. No series.
-const byTmdbId = new Map(rows.filter((r) => r.tm && r.tm.id).map((r) => [`${r.tm.m || (r.type === "series" ? "tv" : "movie")}:${r.tm.id}`, r]));
-const monthIds = (trending.movie && trending.movie.month) ? [...trending.movie.month] : [];
-const featuredPool = rows.filter(r => r.featured && r.links.length).slice(0,6);
-for (const id of monthIds) {
-  const r = byTmdbId.get(`movie:${id}`);
-  if (r && r.links.length && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
-  if (featuredPool.length >= 6) break;
+// A pick always links to the same record and artwork across index reordering.
+const spotlights = {
+  "movie:687163": ["پروژه هیل مری","معلمی در سفینه‌ای دور از زمین به هوش می‌آید. او باید به یاد بیاورد چرا تنهاست و چگونه می‌تواند خورشید را نجات دهد."],
+  "tv:95396": ["جداسازی","مارک خاطرات شغلی و شخصی‌اش را با جراحی از هم جدا کرده است. دیدار با یک همکار بیرون از اداره همه‌چیز را تغییر می‌دهد."],
+  "movie:1170608": ["تل‌ماسه، قسمت سوم","سال‌ها پس از به قدرت رسیدن پل آتریدس، دشمنانش برای پایان دادن به فرمانروایی او بر امپراتوری متحد می‌شوند."],
+  "movie:1184918": ["ربات وحشی","رباتی در جزیره‌ای دورافتاده به گل می‌نشیند و در میان جانوران جزیره، مراقبت از جوجه‌غازی یتیم را به عهده می‌گیرد."],
+  "movie:157336": ["میان‌ستاره‌ای","با نابودی محصولات زمین، خلبانی به نام کوپر از دخترش جدا می‌شود تا آن‌سوی یک کرم‌چاله، خانه‌ای برای انسان‌ها پیدا کند."]
+};
+const byId = new Map(rows.map(row => [row.id,row]));
+function homeItem(row) {
+  const tm = row.tm || {};
+  return {
+    i:row._idx, fa:row.display || tm.n || row.t, en:tm.on || "",
+    b:tm.b, g:(tm.g || []).map(g => GENRE_FA[g] || g),
+    ov:row.summary || details[row.id]?.overview || tm.ov || "",
+    preview:row.preview || ""
+  };
 }
-// fallback if not enough matched
-if (featuredPool.length < 6) {
-  for (const r of rows) {
-    if (r.links.length && r.type === "movie" && r.tm && r.tm.ov && /[\u0600-\u06FF]/.test(r.tm.ov) && !featuredPool.includes(r)) featuredPool.push(r);
-    if (featuredPool.length >= 6) break;
-  }
+const ready = rows.filter(row => row.preview && row.links.length && row.tm?.b);
+const pool = new Set([
+  ...rows.filter(row => row.featured && row.links.length),
+  ...Object.keys(spotlights).map(id => byId.get(id)).filter(row => ready.includes(row)),
+  ...ready.filter(row => row.specialMask & 24),
+  ...ready
+]);
+const featuredSeries = [];
+for (const row of pool) {
+  const item = homeItem(row);
+  if (!row.featured && spotlights[row.id]) [item.fa,item.ov] = spotlights[row.id];
+  if (row.featured || (/[آ-ی]/.test(item.fa) && /[آ-ی]/.test(item.ov))) featuredSeries.push(item);
+  if (featuredSeries.length === 5) break;
 }
-
-const featuredSeries = featuredPool
-  .slice(0, 6)
-  .map((r) => ({
-    i: r._idx,
-    t: r.t,
-    en: (r.tm && (r.tm.on || r.tm.n)) || r.t,
-    fa: r.display || (r.tm && r.tm.n) || r.t,
-    y: r.y || 0,
-    p: (r.tm && r.tm.p) || r.post || "",
-    b: (r.tm && r.tm.b) || "",
-    g: (r.tm && r.tm.g) ? (r.tm.g.map((x) => GENRE_FA[x] || x)) : [],
-    r: r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
-    ov: r.summary || r.tm?.ov || "",
-    ad: r.tm?.ad || "",
-  }));
-
+const picks = new Set(featuredSeries.map(item => item.i));
+const clips = ready.filter(row => !picks.has(row._idx) && /[آ-ی]/.test(row.tm.n))
+  .sort((a,b) => (b.tm.r || 0) - (a.tm.r || 0)).slice(0,14)
+  .map(row => ({i:row._idx,fa:row.tm.n,b:row.tm.b,preview:row.preview}));
 const meta = {
   titles: index.length,
   release: edits.release || null,
@@ -623,7 +635,7 @@ const meta = {
 };
 fs.writeFileSync(
   path.join(OUT, "data-index.js"),
-  `window.LIB_META=${JSON.stringify(meta)};\nwindow.LIB_INDEX=${JSON.stringify(index)};\nwindow.LIB_FEATURED=${JSON.stringify(featuredSeries)};\n`
+  `window.LIB_META=${JSON.stringify(meta)};\nwindow.LIB_INDEX=${JSON.stringify(index)};\nwindow.LIB_FEATURED=${JSON.stringify(featuredSeries)};\nwindow.LIB_CLIPS=${JSON.stringify(clips)};\n`
 );
 
 console.log("titles:", meta.titles, "links:", meta.links, "shards:", meta.shards);

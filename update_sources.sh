@@ -39,7 +39,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
     grep -q '^window.LIB_INDEX=' .tmp-previous.download &&
     mv .tmp-previous.download .tmp-previous.js || echo "No previous live index, using bundled data"
 fi
-bun build_site.js
+PREVIEW_LIMIT="${PREVIEW_LIMIT:-100}" TRANSLATE_LIMIT="${TRANSLATE_LIMIT:-100}" bun build_site.js
 if [ "${BUILD_APK:-0}" = "1" ]; then
   echo "== rebuild apk =="
   bash android/build.sh

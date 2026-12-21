@@ -20,7 +20,7 @@ export async function fillStories(rows, saved) {
   const cache = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,"utf8")) : {};
   const missing = [];
   for (const row of rows) {
-    if (row.summary || row.tm?.ov || saved[row.id]) continue;
+    if (row.summary || row.tm?.ov || saved[row.id] || saved[row.t]) continue;
     const known = cache[row.id];
     if (known?.text) row.summary = known.text;
     else if (!known || Date.now() - known.checked > 30 * 86400000) missing.push(row);
@@ -58,4 +58,29 @@ export async function fillStories(rows, saved) {
   }
   fs.writeFileSync(file,JSON.stringify(cache,null,1));
   console.log("Supplemental stories:",found,"lookup failures:",errors);
+}
+
+// Translate only public synopses. A failed request must never replace the original.
+export async function translateStories(rows, saved, limit) {
+  let added = 0, errors = 0, attempts = 0;
+  for (const row of rows) {
+    if (attempts >= limit || errors >= 4) break;
+    const text = row.summary || row.tm?.ov;
+    if (!text || saved[row.id] || saved[row.t] || /[آ-ی]/.test(text) || text.length > 1800) continue;
+    attempts++;
+    try {
+      const params = new URLSearchParams({client:"gtx",sl:"auto",tl:"fa",dt:"t",q:text});
+      const res = await fetch("https://translate.googleapis.com/translate_a/single?" + params,
+        {signal:AbortSignal.timeout(9000)});
+      if (res.status === 429) break;
+      if (!res.ok) throw Error("Translation unavailable");
+      const result = (await res.json())[0].map(part => part[0]).join("").trim();
+      if (!/[آ-ی]/.test(result) || result.length < text.length * .35) throw Error("Incomplete translation");
+      saved[row.id] = result;
+      added++;
+    } catch { errors++; }
+    await new Promise(resolve => setTimeout(resolve,700));
+  }
+  if (added) fs.writeFileSync("stories_fa.json",JSON.stringify(saved,null,1));
+  console.log("Persian translations:",added,"failed:",errors);
 }

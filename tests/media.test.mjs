@@ -88,3 +88,48 @@ test("unrecognized titles never redirect to a supplied URL or to a feature film"
   const request = new Request("https://example.org/api/preview?id=https://example.org/movie.mp4");
   assert.deepEqual(await (await onRequestGet({request})).json(),{src:null});
 });
+
+import {describe} from "../catalog_details.mjs";
+import {playlistAvailable} from "../refresh_previews.mjs";
+import {readFileSync} from "node:fs";
+import known from "../previews.json" with {type:"json"};
+import sources from "../preview-index.json" with {type:"json"};
+
+test("reject unavailable playlists and HTML responses", async t => {
+  const mock = t.mock.method(globalThis,"fetch",async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF"));
+  assert.equal(await playlistAvailable("https://example.org/trailer.m3u8"),true);
+  mock.mock.mockImplementation(async () => new Response("#EXTM3U",{status:403}));
+  assert.equal(await playlistAvailable("https://example.org/trailer.m3u8"),false);
+  mock.mock.mockImplementation(async () => new Response("<html>Sign in</html>"));
+  assert.equal(await playlistAvailable("https://example.org/trailer.m3u8"),false);
+});
+
+test("saved title details survive offline builds and preserve a curated summary", () => {
+  const info = {cast:[["نام",""]],directors:["کارگردان"],runtime:92,overview:"متن منبع",next:"2000-01-01"};
+  const extra = describe({summary:"خلاصهٔ فارسی"},info);
+  assert.deepEqual(extra,{cast:info.cast,directors:info.directors,runtime:92,ov:"خلاصهٔ فارسی"});
+});
+
+test("home teasers reference their own title, artwork, year and playlist", () => {
+  const lines = readFileSync(new URL("../site/data-index.js",import.meta.url),"utf8").trim().split("\n");
+  const get = key => JSON.parse(lines.find(line => line.startsWith("window.LIB_"+key+"=")).split(/^[^=]*=/)[1].slice(0,-1));
+  const rows = get("INDEX");
+  const featured = get("FEATURED");
+  const clips = get("CLIPS");
+  assert.ok(featured.length && clips.length);
+  const seen = new Set();
+  for (const item of [...featured,...clips]) {
+    const row = rows[item.i];
+    assert.ok(row[5] && !seen.has(row[12]));
+    seen.add(row[12]);
+    if (!item.preview && !clips.includes(item)) continue;
+    const raw = readFileSync(new URL("../site/shards-"+row[6]+".js",import.meta.url),"utf8");
+    const data = JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1));
+    const rec = data.recs[item.i-data.start];
+    assert.equal(item.b,rec.b);
+    assert.equal(item.preview,rec.preview);
+    assert.equal(item.preview,known[row[12]]);
+    assert.equal(row[1],sources[row[12]][0]);
+    assert.match(item.preview,/^https:\/\/play-edge\.itunes\.apple\.com\/.+playlist\.m3u8\?/);
+  }
+});

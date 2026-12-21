@@ -2,7 +2,6 @@
   "use strict";
 
   const IDX = window.LIB_INDEX || [];
-  const FEAT = window.LIB_FEATURED || [];
   const LIB = window.LIB;
   const TYPES = LIB.TYPES;
   const POSTER = (p) => LIB.posterUrl(p, 342);
@@ -61,6 +60,7 @@
     const sc = el("div", "rail-scroll");
     items.forEach((i) => sc.appendChild(card(i)));
     sec.appendChild(sc);
+    if (app.classList.contains("on-home")) LIB.railControls(sec.firstChild,sc);
     return sec;
   }
 
@@ -113,72 +113,14 @@
   function topBar(title, sub, withSearch) {
     const t = el("div", "top");
     t.innerHTML =
-      '<div class="logo"><i>ک</i><div><b>' + esc(title) + "</b><small>" + esc(sub) + "</small></div></div>" +
-      (withSearch ? '<button type="button" class="tbtn" data-go="#/search">⌕</button>' : "") +
-      '<button type="button" class="tbtn" data-go="#/saved">🔖</button>';
+      '<div class="logo"><i aria-hidden="true"></i><div><b>' + esc(title) + "</b><small>" + esc(sub) + "</small></div></div>" +
+      (withSearch ? '<button type="button" class="tbtn" data-go="#/search" aria-label="جستجو">' + LIB.icon("search") + '</button>' : "") +
+      '<button type="button" class="tbtn" data-go="#/saved" aria-label="ذخیره‌ها">' + LIB.icon("bookmark") + '</button>';
     return t;
   }
 
   // ---------- home ----------
-  let heroTimer = 0;
-  let heroIndex = 0;
-  function heroNode() {
-    const list = FEAT.length ? FEAT : [];
-    const wrap = el("section", "hero");
-    if (!list.length) return wrap;
-    const item = list[0];
-    wrap.innerHTML =
-      '<div class="hero-bg" style="background-image:url(\'' + BACK(item.b || item.p) + '\')"></div>' +
-      '<div class="hero-in">' +
-      '<span class="hero-tag">پیشنهاد ویژه</span>' +
-      '<h2 id="hT"></h2><p class="fa" id="hF"></p>' +
-      '<div class="meta" id="hM"></div>' +
-      '<div class="hero-acts">' +
-      '<button type="button" class="btn-main" id="hGo">▶ تماشا</button>' +
-      '<button type="button" class="btn-soft" id="hSave">＋ ذخیره</button>' +
-      "</div></div>" +
-      '<div class="dots" id="hD"></div>';
-
-    function paint(k) {
-      const it = list[k % list.length];
-      wrap.querySelector(".hero-bg").style.backgroundImage = "url('" + BACK(it.b || it.p) + "')";
-      wrap.querySelector("#hT").textContent = it.fa || it.en || it.t;
-      wrap.querySelector("#hF").textContent = it.en && it.fa && it.en !== it.fa ? it.en : "";
-      wrap.querySelector("#hM").innerHTML =
-        (it.y ? '<span class="chip">' + fa(it.y) + "</span>" : "") +
-        (it.r ? '<span class="chip imdb">TMDB ' + Number(it.r).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "") +
-        (it.g || []).slice(0, 3).map((g) => '<span class="chip">' + esc(g) + "</span>").join("");
-      wrap.querySelector("#hGo").onclick = () => go("#/t/" + it.i);
-      const sb = wrap.querySelector("#hSave");
-      sb.textContent = isFav(it.i) ? "✓ ذخیره شد" : "＋ ذخیره";
-      sb.onclick = () => {
-        const on = toggleFav(it.i);
-        sb.textContent = on ? "✓ ذخیره شد" : "＋ ذخیره";
-        toast(on ? "به ذخیره‌ها اضافه شد" : "از ذخیره‌ها حذف شد");
-      };
-      const d = wrap.querySelector("#hD");
-      d.innerHTML = "";
-      list.forEach((_, n) => {
-        const dot = el("i", n === k % list.length ? "on" : "");
-        dot.addEventListener("click", () => { heroIndex = n; paint(n); restartHero(); });
-        d.appendChild(dot);
-      });
-    }
-    paint(0);
-    wrap.__paint = paint;
-    return wrap;
-  }
-  function restartHero() {
-    clearInterval(heroTimer);
-    if (FEAT.length > 1) {
-      heroTimer = setInterval(() => {
-        const h = document.querySelector(".hero");
-        if (!h || !h.__paint) return;
-        heroIndex = (heroIndex + 1) % FEAT.length;
-        h.__paint(heroIndex);
-      }, 6500);
-    }
-  }
+  let disposeHome;
 
   function resumeRail() {
     if (!LIB.history) return null;
@@ -207,16 +149,17 @@
       sc.appendChild(c);
     });
     sec.appendChild(sc);
+    if (app.classList.contains("on-home")) LIB.railControls(sec.firstChild,sc);
     return sec;
   }
 
   function renderHome() {
-    clearInterval(heroTimer);
+    app.classList.add("on-home");
     app.innerHTML = "";
-    app.appendChild(topBar("کتابخانه", IDX.length ? fa(IDX.length) + " عنوان" : "در حال بارگذاری…", true));
-    const h = heroNode();
+    app.appendChild(topBar("MyLip", IDX.length ? fa(IDX.length) + " عنوان" : "در حال بارگذاری…", true));
+    const h = el("section","showcase");
     app.appendChild(h);
-    restartHero();
+    disposeHome = LIB.showcase(h,i => go("#/t/" + i),isFav,toggleFav);
     app.appendChild(resumeRail() || document.createComment("resume"));
 
     const recent = IDX.map((_, i) => i).slice(0, 24);
@@ -231,9 +174,9 @@
     const best = IDX.map((_, i) => i).filter((i) => IDX[i][8] >= 7.5).slice(0, 24);
 
     [
-      railRow("تازه‌ها", recent, "#/new", "به‌روزترین"),
       LIB.teaserRail(),
-      railRow("دوبله فارسی", dub, "#/movies?dub", "بدون زیرنویس"),
+      railRow("تازه‌ها", recent, "#/new", "به‌روزترین"),
+      railRow("دوبله فارسی", dub, "#/movies?dub", ""),
       railRow("فیلم‌ها", movies, "#/movies", ""),
       railRow("سریال‌ها", series, "#/series", ""),
       railRow("انیمه و انیمیشن", anime, "#/anime", ""),
@@ -399,6 +342,15 @@
     (rec.g || []).forEach((x) => g.appendChild(el("span", "chip", esc(x))));
     if (r[8]) g.appendChild(el("span", "chip imdb", "TMDB " + fa(r[8])));
 
+    for (const text of [rec.status,rec.next && "قسمت بعد · " + rec.next,
+        rec.runtime && fa(rec.runtime) + " دقیقه",rec.directors?.length && "کارگردان · " + rec.directors.join("، ")]) {
+      if (text) g.appendChild(el("span","chip",esc(text)));
+    }
+    if (rec.cast?.length) {
+      const names = el("p","dt-cast");
+      names.textContent = "بازیگران · " + rec.cast.slice(0,5).map(p => p[0]).join("، ");
+      body.querySelector("#dtOv").after(names);
+    }
     const ov = body.querySelector("#dtOv");
     LIB.story(ov,rec.ov);
     LIB.trailer(body.querySelector("#trailer"),r,rec);
@@ -527,7 +479,9 @@
   }
   function route() {
     const h = location.hash || "#/home";
-    clearInterval(heroTimer);
+    disposeHome?.();
+    disposeHome = null;
+    app.classList.remove("on-home");
     if (h.indexOf("watch.html") !== -1) { location.href = h.slice(1); return; }
     if (h.indexOf("#/t/") === 0) {
       bnav.querySelectorAll("button").forEach((b) => b.classList.remove("on"));

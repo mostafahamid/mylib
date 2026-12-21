@@ -175,8 +175,37 @@
     });
     return hlsLibrary;
   }
-  function playTrailer(title, src) {
-    let hls;
+  // Native HLS on Safari, lazy hls.js on Chromium. Returning a cleanup
+  // function also cancels a pending library load after the pointer leaves.
+  LIB.attachPreview = (video, src, start, fail, muted = false) => {
+    let hls, disposed = false;
+    video.onerror = fail;
+    if (src.includes(".m3u8") && !video.canPlayType("application/vnd.apple.mpegurl")) {
+      loadHls().then(Hls => {
+        if (disposed) return;
+        if (!Hls.isSupported()) throw Error("Unsupported player");
+        hls = new Hls({maxBufferLength:muted ? 5 : 20, capLevelToPlayerSize:true});
+        hls.on(Hls.Events.ERROR, (_,error) => { if (error.fatal && !disposed) fail(); });
+        hls.on(Hls.Events.MANIFEST_PARSED,start);
+        hls.loadSource(src);
+        hls.attachMedia(video);
+      }).catch(() => { if (!disposed) fail(); });
+    } else {
+      video.src = src;
+      start();
+    }
+    return () => {
+      disposed = true;
+      video.onerror = null;
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    };
+  };
+
+  LIB.playTrailer = function playTrailer(title, src) {
+    let dispose;
     const box = document.createElement("dialog");
     box.className = "media-dialog";
     const close = document.createElement("button");
@@ -195,7 +224,7 @@
     });
     const original = src.startsWith("/api/teaser?") ? teasers[Number(src.split("=")[1])][2] : src;
     let triedDirect = src === original;
-    video.onerror = () => {
+    const fail = () => {
       if (!triedDirect) {
         triedDirect = true;
         video.src = original.replace(/^http:/,"https:");
@@ -213,49 +242,15 @@
     };
     box.append(close,name,video,message);
     box.onclose = () => {
-      video.onerror = null;
-      hls?.destroy();
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
+      dispose?.();
       box.remove();
     };
     document.body.append(box);
     box.showModal();
-    if (src.includes(".m3u8") && !video.canPlayType("application/vnd.apple.mpegurl")) {
-      loadHls().then(Hls => {
-        if (!box.open) return;
-        if (!Hls.isSupported()) throw Error("Unsupported player");
-        hls = new Hls({maxBufferLength:20});
-        hls.on(Hls.Events.ERROR, (_,error) => {
-          if (error.fatal) video.onerror?.();
-        });
-        hls.on(Hls.Events.MANIFEST_PARSED,start);
-        hls.loadSource(src);
-        hls.attachMedia(video);
-      }).catch(() => video.onerror?.());
-    } else {
-      video.src = src;
-      start();
-    }
-  }
-  const teaserPath = n => "/api/teaser?id=" + n;
-  LIB.teaserRail = () => {
-    const section = document.createElement("section");
-    section.className = "teaser-rail";
-    const heading = document.createElement("h2");
-    heading.textContent = "تیزر فیلم‌ها";
-    section.append(heading);
-    teasers.forEach(([title],i) => {
-      const button = document.createElement("button");
-      button.className = "media-button";
-      button.textContent = "▶ " + title;
-      button.dir = "ltr";
-      button.onclick = () => playTrailer(title,teaserPath(i));
-      section.append(button);
-    });
-    return section;
+    dispose = LIB.attachPreview(video,src,start,fail);
   };
+
+  const teaserPath = n => "/api/teaser?id=" + n;
   LIB.trailer = async (button,row,rec) => {
     if (!button) return;
     const n = teasers.findIndex(([title,id]) => id ? id === row[12] :
@@ -269,7 +264,7 @@
     button.onclick = null;
     button.textContent = "بررسی تیزر…";
     button.setAttribute("aria-live","polite");
-    let preview = src;
+    let preview = rec.preview || src;
     if (!preview && row[12]) {
       try {
         const res = await fetch("/api/preview?id=" + encodeURIComponent(row[12]), {signal:AbortSignal.timeout(12000)});
@@ -292,6 +287,6 @@
     }
     button.disabled = false;
     button.textContent = "▶ پخش تیزر";
-    button.onclick = () => playTrailer(row[0],preview);
+    button.onclick = () => LIB.playTrailer(row[0],preview);
   };
 })();

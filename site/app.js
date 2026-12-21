@@ -8,8 +8,6 @@
   const TYPES = LIB.TYPES;
   const POSTER = LIB.POSTER;
   const POSTER_DIRECT = LIB.POSTER_DIRECT;
-  const BACKDROP = LIB.BACKDROP;
-  const BACKDROP_DIRECT = LIB.BACKDROP_DIRECT;
   const PAGE_SIZE = 50;
 
   const fa = LIB.fa;
@@ -24,7 +22,6 @@
   const featuredBox = $("#featured");
   const homeRails = $("#homeRails");
   const resultsCount = $("#resultsCount");
-  const FEATURED = (window.LIB_FEATURED || []).filter(it => IDX[it.i]?.[5]);
 
   // ---------- search normalization (shared, see lib.js) ----------
   const norm = LIB.norm;
@@ -1301,9 +1298,11 @@
     };
     add("نوع", TYPES[r[2]]);
     add("سال", r[1] ? fa(r[1]) : "");
+    add("مدت فیلم", rec?.runtime ? fa(rec.runtime) + " دقیقه" : "");
+    add("کارگردان", rec?.directors?.join("، "));
     add("امتیاز TMDB", r[8] ? fa(r[8], 1) : "");
     add("ژانر", rec && rec.g && rec.g.length ? rec.g.join("، ") : "");
-    add("نام اصلی", rec && rec.n && rec.n !== r[0] ? rec.n : "");
+    add("نام اصلی", rec?.on || rec?.n || "");
     add("روز پخش", rec && rec.ad ? rec.ad : "");
     if (rec && Array.isArray(rec.s)) {
       let eps = 0;
@@ -1483,6 +1482,7 @@
       card.addEventListener("click", () => goDetail(i));
       scroller.appendChild(card);
     });
+    if (!DETAIL_MODE) LIB.railControls(head,scroller);
     section.append(head, scroller);
     return section;
   }
@@ -1528,6 +1528,7 @@
       });
       scroller.appendChild(card);
     });
+    if (!DETAIL_MODE) LIB.railControls(head,scroller);
     section.append(head, scroller);
     return section;
   }
@@ -1541,14 +1542,15 @@
     const seed = LIB.history.read().find(x => IDX[x.i])?.i ?? readDetailFavs()[0];
     const rails = [
       makeResumeRail(),
+      LIB.teaserRail(),
       makeHomeRail("پیشنهاد برای تو", "", similarTitles(seed)),
       makeHomeRail("محبوب این هفته", "", take(r => r[10] & 8)),
-      LIB.teaserRail(),
       makeHomeRail("تازه اضافه‌شده", "", recent.slice(0,18)),
       makeHomeRail("قسمت‌های تازه", "", recent.filter(i => IDX[i][14] > 0).slice(0,18)),
       makeHomeRail("انیمه", "", take(r => r[2] === 2)),
       makeHomeRail("انیمیشن", "", take(r => r[2] === 3)),
       makeHomeRail("دوبلهٔ فارسی", "", take(r => r[2] === 0 && r[4] & 16)),
+      makeHomeRail("فیلم‌ها", "", take(r => r[2] === 0)),
       makeHomeRail("سریال‌ها", "", take(r => r[2] === 1)),
       makeHomeRail("امتیاز بالای ۸", "", take(r => r[8] > 8)),
       makeHomeRail("کالکشن‌ها", "", take(r => r[2] === 4))
@@ -1564,170 +1566,6 @@
       .sort((a,b) => b.common - a.common || IDX[b.j][8] - IDX[a.j][8]).slice(0,12).map(x => x.j);
   }
 
-  // ---------- featured series carousel ----------
-  let featIndex = 0;
-  let featTimer = 0;
-  function backdropUrl(p) { return p ? (BACKDROP + p) : ""; }
-  function renderFeatured() {
-    if (!FEATURED.length) { featuredBox.hidden = true; return; }
-    featuredBox.hidden = false;
-    featuredBox.textContent = "";
-    const item = FEATURED[featIndex % FEATURED.length];
-
-    const bd = document.createElement("div");
-    bd.className = "feat-backdrop";
-    const bu = LIB.posterDirect(item.b || item.p, 1280);
-    if (bu) bd.style.backgroundImage = `url("${bu}")`;
-    featuredBox.appendChild(bd);
-
-    const content = document.createElement("div");
-    content.className = "feat-content";
-
-    const info = document.createElement("div");
-    info.className = "feat-info";
-
-    const label = document.createElement("div");
-    label.className = "feat-label";
-    const line = document.createElement("span");
-    line.className = "feat-label-line";
-    label.appendChild(line);
-    label.appendChild(document.createTextNode("فیلم منتخب"));
-    info.appendChild(label);
-
-    const hEn = document.createElement("h2");
-    hEn.className = "feat-title-en";
-    hEn.textContent = item.en || item.t;
-    info.appendChild(hEn);
-
-    if (item.fa && item.fa !== (item.en || item.t)) {
-      const faT = document.createElement("div");
-      faT.className = "feat-title-fa";
-      faT.textContent = item.fa;
-      info.appendChild(faT);
-    }
-
-    const meta = document.createElement("div");
-    meta.className = "feat-meta";
-    if (item.y) { const y = document.createElement("span"); y.textContent = fa(item.y); meta.appendChild(y); }
-    if (item.r) { const imdb = document.createElement("span"); imdb.className = "imdb"; imdb.textContent = "TMDB " + fa(item.r, 1); meta.appendChild(imdb); }
-    if (item.g && item.g.length) { const g = document.createElement("span"); g.className = "genre"; g.textContent = item.g.slice(0, 3).join("، "); meta.appendChild(g); }
-    if (item.ad) { const ad = document.createElement("span"); ad.textContent = "پخش: " + item.ad; meta.appendChild(ad); }
-    info.appendChild(meta);
-
-    const ov = document.createElement("p");
-    ov.className = "feat-overview";
-    if (item.ov) LIB.story(ov,item.ov);
-    info.appendChild(ov);
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "feat-btn";
-    btn.innerHTML = 'جزئیات و تماشا <span class="feat-arrow">←</span>';
-    btn.addEventListener("click", () => goDetail(item.i));
-    const actions = document.createElement("div");
-    actions.className = "hero-actions";
-    const play = document.createElement("button");
-    play.className = "feat-btn";
-    play.textContent = "▶  پخش";
-    play.onclick = async () => {
-      play.disabled = true;
-      try {
-        const data = await loadShard(IDX[item.i][6]);
-        const link = firstPlayableForRecord(data.recs[item.i - data.start]);
-        if (link && isPlayable(link[0])) location.href = LIB.watchUrl(link[0], item.fa, item.i);
-        else goDetail(item.i);
-      } catch { goDetail(item.i); }
-      finally { play.disabled = false; }
-    };
-    btn.textContent = "جزئیات";
-    actions.append(play, btn);
-    info.append(actions);
-
-    content.appendChild(info);
-
-    const wrap = document.createElement("div");
-    wrap.className = "feat-carousel-wrap";
-    const carousel = document.createElement("div");
-    carousel.className = "feat-carousel";
-    const activeIndex = featIndex % FEATURED.length;
-    let activeCard = null;
-    FEATURED.forEach((it, k) => {
-      const card = document.createElement("div");
-      card.className = "feat-card" + (k === activeIndex ? " active" : "");
-      if (k === activeIndex) activeCard = card;
-      card.addEventListener("click", () => {
-        featIndex = k;
-        renderFeatured();
-        clearInterval(featTimer);
-        featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
-      });
-      card.appendChild(posterNode(it.p, 1, ""));
-      if (it.r) {
-        const rate = document.createElement("span");
-        rate.className = "fc-rate";
-        rate.textContent = "★ " + fa(it.r, 1);
-        card.appendChild(rate);
-      }
-      const mc = document.createElement("div");
-      mc.className = "fc-meta";
-      mc.textContent = [it.en || it.t, it.y ? fa(it.y) : ""].filter(Boolean).join(" · ");
-      card.appendChild(mc);
-      carousel.appendChild(card);
-    });
-    wrap.appendChild(carousel);
-
-    const nav = document.createElement("div");
-    nav.className = "feat-nav";
-    const prevBtn = document.createElement("button");
-    prevBtn.type = "button";
-    prevBtn.className = "feat-nav-btn";
-    prevBtn.textContent = "‹";
-    prevBtn.addEventListener("click", () => {
-      featIndex = (featIndex - 1 + FEATURED.length) % FEATURED.length;
-      renderFeatured();
-      clearInterval(featTimer);
-      featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
-    });
-    const nextBtn = document.createElement("button");
-    nextBtn.type = "button";
-    nextBtn.className = "feat-nav-btn";
-    nextBtn.textContent = "›";
-    nextBtn.addEventListener("click", () => {
-      featIndex = (featIndex + 1) % FEATURED.length;
-      renderFeatured();
-      clearInterval(featTimer);
-      featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
-    });
-    nav.appendChild(prevBtn);
-    nav.appendChild(nextBtn);
-    wrap.appendChild(nav);
-
-    content.appendChild(wrap);
-
-    featuredBox.appendChild(content);
-
-    const dots = document.createElement("div");
-    dots.className = "feat-dots";
-    FEATURED.forEach((_, k) => {
-      const d = document.createElement("button");
-      d.type = "button";
-      d.className = "feat-dot" + (k === featIndex % FEATURED.length ? " on" : "");
-      d.addEventListener("click", () => {
-        featIndex = k;
-        renderFeatured();
-        clearInterval(featTimer);
-        featTimer = setInterval(() => { featIndex = (featIndex + 1) % FEATURED.length; renderFeatured(); }, 6000);
-      });
-      dots.appendChild(d);
-    });
-    featuredBox.appendChild(dots);
-
-    if (activeCard) {
-      const track = carousel.getBoundingClientRect();
-      const box = activeCard.getBoundingClientRect();
-      carousel.scrollLeft += (box.left - track.left) - (carousel.clientWidth - box.width) / 2;
-    }
-  }
   if (DETAIL_MODE) {
     featuredBox.hidden = true;
     const params = new URLSearchParams(location.search);
@@ -1740,16 +1578,8 @@
       if (detailPlay) detailPlay.disabled = true;
     }
   } else {
+    LIB.showcase(featuredBox, goDetail);
     renderHomeRails();
-    if (FEATURED.length) {
-      renderFeatured();
-      featTimer = setInterval(() => {
-        featIndex = (featIndex + 1) % FEATURED.length;
-        renderFeatured();
-      }, 6000);
-    } else {
-      featuredBox.hidden = true;
-    }
     apply();
     if (initialPage > 1) goPage(initialPage);
   }
