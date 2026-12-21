@@ -1,3 +1,4 @@
+const { extractMedia } = require('./source_media.cjs');
 const fs = require('fs');
 const { sleep, fetchText, extractTitle, extractDownloads, loadDeadSet } = require('./f2mland_lib.js');
 
@@ -27,6 +28,7 @@ async function processUrls(urls, concurrency, onProgress) {
       try {
         const html = await fetchText(url);
         entry.title = extractTitle(html);
+        Object.assign(entry, extractMedia(html));
         entry.downloads = extractDownloads(html);
       } catch (e) {
         entry.error = e.message;

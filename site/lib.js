@@ -186,14 +186,6 @@
     if (entry.e) params.set("e",entry.e);
     return "watch.html?" + params;
   };
-  LIB.sizeLabel = n => LIB.fa(n / 1048576, 1) + " مگابایت";
-  LIB.fileBytes = async url => {
-    try {
-      const res = await fetch(url, {method:"HEAD", signal:AbortSignal.timeout(7000)});
-      return res.ok && !res.headers.get("content-type")?.includes("text/") ? Number(res.headers.get("content-length")) : 0;
-    } catch { return 0; }
-  };
-
   LIB.copyText = function (text) {
     const legacy = () => {
       const ta = document.createElement("textarea");

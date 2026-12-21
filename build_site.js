@@ -1,5 +1,7 @@
 // Builds site/data-index.js + site/shards-N.js from f2mland_links.json + zardfilm_links.json
 // Run: bun build_site.js
+import { fillStories } from "./story_lookup.mjs";
+import sourceMedia from "./source_media.cjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -291,7 +293,7 @@ try {
 } catch (_) {}
 
 const recs = new Map();
-function push(title, type, links, tfa, img, source) {
+function push(title, type, links, tfa, img, source, metadata = {}) {
   const edit = changes[source] || {};
   if (edit.hidden) return;
   if (edit.links) links = edit.links.map(d => ({
@@ -305,6 +307,8 @@ function push(title, type, links, tfa, img, source) {
   }
   if (!edit.links && matchSource(source)) r.match = source;
   if (edit.title) r.display = edit.title;
+  if (!r.summary && metadata.summary) r.summary = metadata.summary;
+  if (!r.trailer && metadata.trailer) r.trailer = metadata.trailer;
   if (edit.summary) r.summary = edit.summary;
   if (edit.trailer) r.trailer = edit.trailer;
   if (edit.introEnd) r.introEnd = edit.introEnd;
@@ -315,6 +319,10 @@ function push(title, type, links, tfa, img, source) {
   for (const raw of links) {
     const l = { ...raw, u: fixUrl(raw.u) };
     if (!l.u) continue;
+    if (l.u === r.trailer || sourceMedia.isTrailer(l.u)) {
+      if (!r.trailer && l.u.startsWith("https:")) r.trailer = l.u;
+      continue;
+    }
     if (!r.links.some((e) => e.u === l.u)) r.links.push(l);
   }
 }
@@ -332,7 +340,7 @@ for (const x of f2m) {
     .filter((d) => d && d.url)
     .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
   // Persian name from the source, used only when the page title has no Persian
-  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url);
+  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url, x);
 }
 
 // ---- source 2: zardfilm ----
@@ -356,7 +364,7 @@ for (const x of zf) {
     if (u.episode != null) link.episode = u.episode;
     return link;
   });
-  push(c.title, type, links, "", posters[x.url] || "", x.url);
+  push(c.title, type, links, "", posters[x.url] || "", x.url, x);
 }
 
 for (const [source, edit] of Object.entries(changes)) {
@@ -464,6 +472,12 @@ for (const r of rows) {
 }
 
 const details = await collectDetails(rows, trending);
+const persian = fs.existsSync("stories_fa.json") ? JSON.parse(fs.readFileSync("stories_fa.json","utf8")) : {};
+await fillStories(rows,persian);
+for (const row of rows) {
+  if (!row.summary && persian[row.t]) row.summary = persian[row.t];
+  if (!row.summary && !/[آ-ی]/.test(row.tm?.ov || "") && persian[row.id]) row.summary = persian[row.id];
+}
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of fs.readdirSync(OUT)) {
   if (/^(shards-\d+\.js|data-index\.js)$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true });

@@ -76,6 +76,7 @@
     links.forEach((l) => {
       const b = el("button", "pbtn" + (cls === "dub" ? " go" : ""));
       b.textContent = "▶ " + (l[1] || "پخش");
+      b.append(LIB.sizeLabel(i,l));
       b.addEventListener("click", () => {
         const t = encodeURIComponent(IDX[i][0] + (l[1] ? " · " + l[1] : ""));
         location.href = "watch.html?u=" + encodeURIComponent(l[0]) + "&title=" + t + "&i=" + i + "&from=app";
@@ -85,9 +86,11 @@
     box.appendChild(row);
     return box;
   }
-  function dlRow(l) {
+  function dlRow(l,i) {
     const row = el("div", "dlrow");
-    row.appendChild(el("span", "q", esc(l[1] || "نامشخص")));
+    const quality = el("span", "q", esc(l[1] || "نامشخص"));
+    quality.append(LIB.sizeLabel(i,l));
+    row.append(quality);
     let name = "";
     try { name = decodeURIComponent(new URL(l[0]).pathname.split("/").pop() || ""); } catch (e) {}
     row.appendChild(el("span", "f", esc(name)));
@@ -229,6 +232,7 @@
 
     [
       railRow("تازه‌ها", recent, "#/new", "به‌روزترین"),
+      LIB.teaserRail(),
       railRow("دوبله فارسی", dub, "#/movies?dub", "بدون زیرنویس"),
       railRow("فیلم‌ها", movies, "#/movies", ""),
       railRow("سریال‌ها", series, "#/series", ""),
@@ -396,7 +400,10 @@
     if (r[8]) g.appendChild(el("span", "chip imdb", "TMDB " + fa(r[8])));
 
     const ov = body.querySelector("#dtOv");
-    if (rec.ov) { ov.textContent = rec.ov; ov.hidden = false; }
+    LIB.story(ov,rec.ov);
+    const teaser = el("button","media-button","▶ پخش تیزر");
+    LIB.trailer(teaser,r,rec);
+    ov.after(teaser);
 
     // ---- series ----
     if (rec.s && rec.s.length) {
@@ -418,6 +425,7 @@
 
       dtBody.innerHTML = "";
       dtBody.appendChild(el("div", "sec-t", "قسمت‌ها"));
+      dtBody.append(LIB.seriesSize(i,rec.s));
       rec.s.forEach(([season, list], k) => {
         const det = el("details", "acc-season");
         if (k === 0) det.open = true;
@@ -465,7 +473,9 @@
             dl.target = "_blank";
             dl.rel = "noopener";
             acts.appendChild(dl);
+            const size = LIB.sizeLabel(i, links[0]);
             const applyVersion = (l) => {
+              size.update(l);
               const label = LIB.episodeLabel(l, links.indexOf(l));
               q.textContent = l[1] || "دانلود";
               dl.href = l[0];
@@ -482,7 +492,7 @@
             };
             applyVersion(links[0]);
             cell.appendChild(acts);
-            cell.appendChild(LIB.episodePicker(links, links[0], applyVersion));
+            cell.append(LIB.episodePicker(links, links[0], applyVersion), size);
           }
           grid.appendChild(cell);
         });
@@ -520,15 +530,15 @@
 
     if (main.length) {
       dtBody.appendChild(el("div", "sec-t", "دانلود"));
-      main.forEach((l) => dtBody.appendChild(dlRow(l)));
+      main.forEach((l) => dtBody.appendChild(dlRow(l,i)));
     }
     if (dubs.length) {
       dtBody.appendChild(el("div", "sec-t", "دانلود دوبله"));
-      dubs.forEach((l) => dtBody.appendChild(dlRow(l)));
+      dubs.forEach((l) => dtBody.appendChild(dlRow(l,i)));
     }
     if (alt.length) {
       dtBody.appendChild(el("div", "sec-t", "لینک جایگزین"));
-      alt.forEach((l) => dtBody.appendChild(dlRow(l)));
+      alt.forEach((l) => dtBody.appendChild(dlRow(l,i)));
     }
   }
 

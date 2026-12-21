@@ -1,0 +1,19 @@
+.media-size { display:block; color:#a8dcd2; font-size:12px; line-height:1.8; white-space:nowrap }
+.acc-ep .media-size { width:100%; text-align:center }
+.vcard .media-size { grid-column:1/-1 }
+.teaser-rail { display:flex; flex-wrap:wrap; gap:10px; margin:22px 0 }
+.app .teaser-rail { padding-inline:16px }
+.teaser-rail h2 { width:100%; margin:0 0 4px; font-size:17px }
+.media-button { font:inherit; font-size:13px; cursor:pointer; padding:10px 14px; border:1px solid #6b5796; color:#e9ddff; background:#271e3c; border-radius:12px }
+.media-button:hover { background:#413460 }
+.media-dialog { margin:auto; padding:16px; border:1px solid #524669; border-radius:16px; background:#15111e; color:#fff; width:min(92vw,860px); box-sizing:border-box }
+.media-dialog::backdrop { background:#05030ce6 }
+.media-dialog strong { margin-inline:12px; font-size:14px }
+.media-dialog video { display:block; margin-top:16px; background:black; width:100%; max-height:72vh; aspect-ratio:16/9 }
+.media-dialog p:empty { display:none }
+.series-size { padding:10px; margin-block:10px; border-radius:12px; background:#211d30; color:#dfd6f8; font-size:13px }
+.series-size summary { cursor:pointer; line-height:1.9 }
+.series-size select { font:inherit; background:#15111e; color:inherit; border:1px solid #524669; border-radius:8px; padding:7px; margin:8px 0 0 6px; max-width:100% }
+.series-size output { display:block; color:#a8dcd2; margin-top:6px }
+.series-size button:disabled { opacity:.65 }
+.media-button[hidden], #trailer[hidden] { display:none }

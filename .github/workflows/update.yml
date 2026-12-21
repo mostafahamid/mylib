@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "functions/**"
+      - "stories_fa.json"
+      - "story_lookup.mjs"
+      - "source_media.cjs"
       - "catalog_edits.json"
       - "catalog_details.mjs"
       - "build_site.js"
@@ -60,7 +64,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for f in site f2mland_links.json zardfilm_links.json f2mland_links.txt zardfilm_links.txt \
             f2mland_checkpoint.json zardfilm_checkpoint.json posters.json posters_manual.json \
-            tmdb_cache.json trending.json catalog_edits.json link_matches.json catalog_details.json; do
+            tmdb_cache.json story_lookup.json trending.json catalog_edits.json link_matches.json catalog_details.json; do
             if [ -e "$f" ]; then git add -A -- "$f"; fi
           done
           if git diff --cached --quiet; then

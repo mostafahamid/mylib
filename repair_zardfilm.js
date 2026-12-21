@@ -1,3 +1,4 @@
+const { extractMedia } = require('./source_media.cjs');
 // Re-reads old zardfilm pages that were stored as a flat list of URLs and
 // replaces their downloads with structured entries (quality, season, episode, dub).
 // Needed for series pages with upera/gapfilm links, where the URL alone does not
@@ -79,6 +80,7 @@ async function main() {
         const downloads = extractDownloads(html);
         if (downloads.length) {
           e.downloads = downloads;
+          Object.assign(e, extractMedia(html));
           if (!e.title) e.title = extractTitle(html);
           changed++;
         }

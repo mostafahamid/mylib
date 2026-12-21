@@ -149,13 +149,15 @@
         download.rel = "noopener";
         download.target = "_blank";
         acts.append(download);
+        const size = LIB.sizeLabel(index,link);
         body.append(LIB.episodePicker(links, link, (selected) => {
           link = selected;
+          size.update(link);
           art.href = b.href = watchHref(link, activeSeason, ep);
           download.href = link[0];
           const badge = art.querySelector(".eps-q-badge");
           if (badge) badge.textContent = link[1] || "";
-        }));
+        }), size);
       } else {
         const note = document.createElement("span");
         note.className = "eps-note";
@@ -216,6 +218,7 @@
       return;
     }
     rec = (shard.recs && shard.recs[index - shard.start]) || {};
+    if (rec.s?.length) grid.before(LIB.seriesSize(index,rec.s));
     if (!rec.s || !rec.s.length) {
       fail("برای این عنوان فصلی ثبت نشده است.");
       return;

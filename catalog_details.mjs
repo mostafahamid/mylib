@@ -11,7 +11,7 @@ export function describe(row, info) {
   if (status) extra.status = status;
   if (info?.next && info.next >= new Date().toISOString().slice(0, 10)) extra.next = info.next;
   if (info?.cast?.length) extra.cast = info.cast;
-  if (info?.trailer) extra.trailer = info.trailer;
+  if (info?.overview) extra.ov = info.overview;
   if (row.trailer) extra.trailer = row.trailer;
   if (row.introEnd) extra.introEnd = row.introEnd;
   if (row.summary) extra.ov = row.summary;
@@ -36,19 +36,17 @@ export async function collectDetails(rows, trending) {
       try {
         const url = new URL("https://api.themoviedb.org/3/" + row.tm.m + "/" + row.tm.id);
         url.search = new URLSearchParams({api_key: key, language:"fa-IR",
-          append_to_response:"credits,videos", include_video_language:"en,fa,null"});
+          append_to_response:"credits"});
         const response = await fetch(url, { signal: AbortSignal.timeout(9000) });
         if (!response.ok) { errors++; continue; }
         const data = await response.json();
         if (data.id !== row.tm.id) continue;
-        const trailer = data.videos?.results?.find(v =>
-          v.type === "Trailer" && v.site === "YouTube" && /^[\w-]{11}$/.test(v.key));
         cache[row.id] = {
           checked: Date.now(),
           status: data.status,
           next: data.next_episode_to_air?.air_date,
           cast: data.credits?.cast?.slice(0,10).map(p => [p.name, p.profile_path || ""]),
-          trailer: trailer && "https://www.youtube.com/watch?v=" + trailer.key
+          overview: /[آ-ی]/.test(data.overview) ? data.overview : undefined
         };
       } catch { errors++; }
       await new Promise(resolve => setTimeout(resolve, 210));

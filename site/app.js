@@ -546,13 +546,7 @@
   function openVersion(link, isDub) {
     if (!vmodal) return;
     versionUrl = link[0];
-    const size = $("#sizeCheck");
-    size.textContent = "بررسی حجم فایل";
-    size.onclick = async () => {
-      size.textContent = "در حال بررسی…";
-      const bytes = await LIB.fileBytes(link[0]);
-      if (versionUrl === link[0]) size.textContent = bytes ? LIB.sizeLabel(bytes) : "حجم نامشخص";
-    };
+    $("#sizeCheck").replaceChildren(LIB.sizeLabel(current.i, link));
     const tags = versionTags(link, isDub);
     vTitle.textContent = tags.length ? tags.join(" · ") : "نسخهٔ انتخابی";
     vFile.textContent = fileName(link[0]) || link[0];
@@ -605,11 +599,7 @@
   function setDetailActions(r, rec, i) {
     const first = firstPlayableForRecord(rec);
     const continueAt = LIB.history.read().find(x => x.i === i);
-    const trailer = $("#trailer");
-    if (trailer && rec.trailer?.startsWith("https://")) {
-      trailer.hidden = false;
-      trailer.href = rec.trailer;
-    }
+    LIB.trailer($("#trailer"),r,rec);
     const report = $("#report");
     if (report) report.href = "https://github.com/mostafahamid/mylib/issues/new?" + new URLSearchParams({
       title: "[گزارش پخش] " + r[0], body: location.href + "\nفصل و قسمت، کیفیت و شرح مشکل را وارد کنید."
@@ -1069,6 +1059,7 @@
     const all = [];
     let firstSeason = true;
 
+    frag.append(LIB.seriesSize(current.i,rec.s));
     let playableCount = 0;
     for (const [, eps] of rec.s) for (const [, ls] of eps) playableCount += ls.filter((l) => isPlayable(l[0])).length;
     if (!playableCount) {
@@ -1191,7 +1182,9 @@
           dl.textContent = "⤓";
           acts.appendChild(dl);
 
+          const size = LIB.sizeLabel(current.i, links[0]);
           const applyVersion = (l) => {
+            size.update(l);
             const label = LIB.episodeLabel(l, links.indexOf(l));
             q.textContent = l[1] || "دانلود";
             dl.href = l[0];
@@ -1215,7 +1208,7 @@
           applyVersion(links[0]);
           cell.appendChild(acts);
 
-          cell.appendChild(LIB.episodePicker(links, links[0], applyVersion));
+          cell.append(LIB.episodePicker(links, links[0], applyVersion), size);
         }
         grid.appendChild(cell);
       }
@@ -1270,7 +1263,7 @@
     }
 
     dOverview.hidden = false;
-    dOverview.textContent = (rec && rec.ov) || "برای این عنوان خلاصه‌ای ثبت نشده است.";
+    LIB.story(dOverview, rec?.ov);
 
     for (const value of [rec.status, rec.next && "قسمت بعد · " + rec.next,
         r[11]?.split(",").filter(Boolean).map(countryLabel).join("، ")]) {
@@ -1287,13 +1280,6 @@
       dGenres.appendChild(adChip);
     }
 
-    // most entries have no persian summary; say so instead of mixing silently
-    if (rec && rec.ov && !/[\u0600-\u06FF]/.test(rec.ov)) {
-      const tag = document.createElement("span");
-      tag.className = "gchip dim";
-      tag.textContent = "خلاصه به انگلیسی";
-      dGenres.appendChild(tag);
-    }
   }
 
   function renderSpecs(r, rec) {
@@ -1349,7 +1335,7 @@
     const go = document.createElement("span");
     go.className = "vcard-go";
     go.textContent = tags.length ? "انتخاب نسخه ›" : "انتخاب ›";
-    card.append(q, tag, f, go);
+    card.append(q, tag, f, go, LIB.sizeLabel(current.i,link));
     card.addEventListener("click", () => openVersion(link, isDub));
     return card;
   }
@@ -1556,6 +1542,7 @@
       makeResumeRail(),
       makeHomeRail("پیشنهاد برای تو", "", similarTitles(seed)),
       makeHomeRail("محبوب این هفته", "", take(r => r[10] & 8)),
+      LIB.teaserRail(),
       makeHomeRail("تازه اضافه‌شده", "", recent.slice(0,18)),
       makeHomeRail("قسمت‌های تازه", "", recent.filter(i => IDX[i][14] > 0).slice(0,18)),
       makeHomeRail("انیمه", "", take(r => r[2] === 2)),
@@ -1628,7 +1615,7 @@
 
     const ov = document.createElement("p");
     ov.className = "feat-overview";
-    ov.textContent = item.ov || "";
+    if (item.ov) LIB.story(ov,item.ov);
     info.appendChild(ov);
 
     const btn = document.createElement("button");

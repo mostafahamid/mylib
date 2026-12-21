@@ -8,7 +8,8 @@
 <title>جزئیات عنوان | MyLip</title>
 <link rel="preconnect" href="https://image.tmdb.org">
 <link rel="stylesheet" href="styles.css?v=200">
-<link rel="stylesheet" href="mylip.css?v=203">
+<link rel="stylesheet" href="mylip.css?v=204">
+<link rel="stylesheet" href="media.css?v=204">
 </head>
 <body class="detail-mode">
 <script>window.DETAIL_MODE = true;</script>
@@ -40,7 +41,7 @@
           <div class="detail-actions">
             <button id="detailPlay" class="detail-primary" type="button" disabled><span>▶</span> تماشای عنوان</button>
             <button id="detailSave" class="detail-secondary" type="button"><span>＋</span> افزودن به ذخیره‌ها</button>
-            <a class="detail-secondary" id="trailer" target="_blank" rel="noopener" hidden>▶ تریلر</a>
+            <button class="detail-secondary" type="button" id="trailer" hidden>▶ پخش تیزر</button>
             <a class="detail-secondary" id="report" target="_blank" rel="noopener">گزارش خرابی</a>
             <button id="detailShare" class="detail-secondary" type="button"><span>↗</span> اشتراک‌گذاری</button>
           </div>
@@ -83,7 +84,7 @@
     <div class="vmodal-panel" role="dialog" aria-modal="true" aria-labelledby="vTitle">
       <div class="vmodal-head"><h3 id="vTitle">انتخاب نسخه</h3><button type="button" class="vmodal-x" data-vclose aria-label="بستن">×</button></div>
       <p class="vmodal-file" id="vFile" dir="auto"></p>
-      <button id="sizeCheck" class="chip">بررسی حجم فایل</button>
+      <div id="sizeCheck"></div>
     <div class="vmodal-acts">
         <button id="vPlay" class="vmodal-act play" type="button"><span>▶</span><b>پخش در پلیر</b><small>باز شدن در پلیر همین سایت</small></button>
         <a id="vDownload" class="vmodal-act dl" target="_blank" rel="noopener"><span>⤓</span><b>دانلود</b><small>دریافت مستقیم فایل</small></a>
@@ -95,7 +96,9 @@
 </main>
 <div id="toast" class="toast" hidden></div>
 <script src="data-index.js"></script>
-<script src="lib.js?v=203"></script>
-<script src="app.js?v=203"></script>
+<script src="lib.js?v=204"></script>
+<script src="teaser-list.js?v=204"></script>
+<script src="media.js?v=204"></script>
+<script src="app.js?v=204"></script>
 </body>
 </html>

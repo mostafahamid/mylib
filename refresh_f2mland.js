@@ -1,3 +1,4 @@
+const { extractMedia } = require('./source_media.cjs');
 // Quick update for the f2mland source.
 // Reads the source's quick-search API, adds posts that are missing from
 // f2mland_links.json, and tags every entry with dub / hardsub / imdb / Persian title.
@@ -120,7 +121,7 @@ async function fetchNewEntries(missing) {
           console.log(`skip (no links): ${url}`);
           continue;
         }
-        out.push({ url, title: extractTitle(html), downloads, error: null });
+        out.push({ url, title: extractTitle(html), downloads, ...extractMedia(html), error: null });
       } catch (e) {
         console.log(`skip (${e.message}): ${url}`);
       }

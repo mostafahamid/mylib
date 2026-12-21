@@ -1,3 +1,4 @@
+const { extractMedia } = require('./source_media.cjs');
 // Quick check for new posts on zardfilm.
 // The slow full crawl (scrape_zardfilm.js) only runs once a week, so new films
 // waited days before they reached the site. This script reads the sitemaps,
@@ -78,7 +79,7 @@ async function main() {
         const html = await fetchText(url);
         const downloads = extractDownloads(html);
         if (!downloads.length) { failed++; continue; }
-        fresh.push({ url, title: extractTitle(html), downloads, error: null });
+        fresh.push({ url, title: extractTitle(html), downloads, ...extractMedia(html), error: null });
       } catch (e) {
         failed++;
         console.log(`skip (${e.message}): ${url}`);
