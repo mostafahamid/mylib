@@ -17,3 +17,13 @@
 .series-size output { display:block; color:#a8dcd2; margin-top:6px }
 .series-size button:disabled { opacity:.65 }
 .media-button[hidden], #trailer[hidden] { display:none }
+.acc-ep .acc-ep-acts { width:100%; align-items:center; flex-wrap:wrap }
+.copy-download { display:inline-flex; align-items:center; justify-content:center; flex:1 0 auto; min-height:36px; border-radius:9px; padding:6px 8px; border:1px solid #78629c; background:#36294d; color:#f3e9ff; font:inherit; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap }
+.copy-download:hover,.copy-download:focus-visible { background:#534075 }
+.eps-acts { flex-wrap:wrap }
+.eps-acts .copy-download { min-height:44px }
+.full-play { margin-block:0 14px }
+#trailer { cursor:pointer }
+#trailer:disabled { cursor:default }
+#trailer.unavailable { opacity:1; color:#ede4ff; border:1px solid #6a5984; background:#372c4d }
+.eps-hero #trailer { margin-top:12px }

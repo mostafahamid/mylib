@@ -194,13 +194,36 @@
       ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand("copy"); } catch (_) {}
-      document.body.removeChild(ta);
+      try { return document.execCommand("copy"); }
+      catch { return false; }
+      finally { ta.remove(); }
     };
     if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).catch(legacy);
+      return navigator.clipboard.writeText(text).then(() => true, legacy);
     }
-    legacy();
-    return Promise.resolve();
+    return Promise.resolve(legacy());
+  };
+
+  LIB.copyDownload = download => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-download";
+    button.textContent = "کپی لینک";
+    button.title = "کپی لینک دانلود نسخهٔ انتخابی";
+    button.setAttribute("aria-live","polite");
+    let timer;
+    button.onclick = async () => {
+      const url = download.getAttribute("href");
+      if (!url) return;
+      const copied = await LIB.copyText(url);
+      if (!copied) {
+        window.prompt("لینک دانلود را کپی کن",url);
+        return;
+      }
+      clearTimeout(timer);
+      button.textContent = "کپی شد";
+      timer = setTimeout(() => { button.textContent = "کپی لینک"; },1500);
+    };
+    return button;
   };
 })();

@@ -9,6 +9,8 @@ on:
     paths:
       - "site/**"
       - "functions/**"
+      - "preview-index.json"
+      - "previews.json"
       - "stories_fa.json"
       - "story_lookup.mjs"
       - "source_media.cjs"

@@ -134,13 +134,6 @@
         b.href = watchHref(link, activeSeason, ep);
         b.textContent = "▶ پخش";
         acts.appendChild(b);
-        const copy = document.createElement("button");
-        copy.type = "button";
-        copy.className = "eps-copy";
-        copy.textContent = "⧉";
-        copy.title = "کپی لینک";
-        copy.addEventListener("click", () => LIB.copyText(link[0]).then(() => toast("لینک کپی شد")));
-        acts.appendChild(copy);
         const download = document.createElement("a");
         download.className = "eps-copy";
         download.textContent = "↓";
@@ -148,7 +141,7 @@
         download.href = link[0];
         download.rel = "noopener";
         download.target = "_blank";
-        acts.append(download);
+        acts.append(download,LIB.copyDownload(download));
         const size = LIB.sizeLabel(index,link);
         body.append(LIB.episodePicker(links, link, (selected) => {
           link = selected;
@@ -183,15 +176,6 @@
     }
   }
 
-  function toast(msg) {
-    const el = $("#toast");
-    if (!el) return;
-    el.textContent = msg;
-    el.hidden = false;
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => (el.hidden = true), 1600);
-  }
-
   function fail(msg) {
     titleEl.textContent = "سریال پیدا نشد";
     subEl.textContent = msg;
@@ -218,6 +202,7 @@
       return;
     }
     rec = (shard.recs && shard.recs[index - shard.start]) || {};
+    LIB.trailer($("#trailer"),r,rec);
     if (rec.s?.length) grid.before(LIB.seriesSize(index,rec.s));
     if (!rec.s || !rec.s.length) {
       fail("برای این عنوان فصلی ثبت نشده است.");

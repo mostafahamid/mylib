@@ -372,7 +372,7 @@
       '<div class="dt-top"><div class="dt-poster">' + (r[7] ? '<img src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "") + "</div>" +
       '<div class="dt-titles"><h1>' + esc(r[0]) + "</h1><p id=" + '"dtSub"' + ">" + esc(TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</p>" +
       '<div class="dt-genres" id="dtG"></div></div></div>' +
-      '<div class="dt-acts" id="dtActs"><button type="button" class="btn-main" id="dtPlay">▶ پخش آنلاین</button></div>' +
+      '<div class="dt-acts" id="dtActs"><button type="button" class="btn-main" id="trailer" disabled>▶ پخش تیزر</button></div>' +
       '<p class="dt-ov" id="dtOv" hidden></p>' +
       '<div id="dtBody"></div>';
 
@@ -401,27 +401,13 @@
 
     const ov = body.querySelector("#dtOv");
     LIB.story(ov,rec.ov);
-    const teaser = el("button","media-button","▶ پخش تیزر");
-    LIB.trailer(teaser,r,rec);
-    ov.after(teaser);
+    LIB.trailer(body.querySelector("#trailer"),r,rec);
 
     // ---- series ----
     if (rec.s && rec.s.length) {
       let eps = 0;
       rec.s.forEach(([, list]) => { eps += list.length; });
       body.querySelector("#dtSub").textContent = [TYPES[r[2]], fa(r[1]), fa(rec.s.filter(([n]) => n > 0).length) + " فصل", fa(eps) + " قسمت"].filter(Boolean).join(" · ");
-
-      const allLinks = [];
-      rec.s.forEach(([, list]) => list.forEach(([, ls]) => ls.forEach((l) => allLinks.push(l))));
-      const sp = splitPlay(allLinks);
-      const play = body.querySelector("#dtPlay");
-      const first = sp.dub[0] || sp.sub[0] || sp.other[0];
-      if (!first) {
-        play.disabled = true;
-        play.textContent = "نسخهٔ قابل پخش نیست";
-      } else {
-        play.onclick = () => { location.href = "watch.html?u=" + encodeURIComponent(first[0]) + "&title=" + encodeURIComponent(r[0]) + "&i=" + i + "&from=app"; };
-      }
 
       dtBody.innerHTML = "";
       dtBody.appendChild(el("div", "sec-t", "قسمت‌ها"));
@@ -491,6 +477,7 @@
               }
             };
             applyVersion(links[0]);
+            acts.append(LIB.copyDownload(dl));
             cell.appendChild(acts);
             cell.append(LIB.episodePicker(links, links[0], applyVersion), size);
           }
@@ -509,15 +496,6 @@
     const alt = rec.alt ? [rec.alt] : [];
     const all = main.concat(dubs, alt);
     const sp = splitPlay(all, dubs);
-    const play = body.querySelector("#dtPlay");
-    const first = sp.dub[0] || sp.sub[0] || sp.other[0];
-    if (!first) {
-      play.disabled = true;
-      play.textContent = "نسخهٔ قابل پخش نیست";
-    } else {
-      play.onclick = () => { location.href = "watch.html?u=" + encodeURIComponent(first[0]) + "&title=" + encodeURIComponent(r[0]) + "&i=" + i + "&from=app"; };
-    }
-
     dtBody.innerHTML = "";
     if (!all.length) {
       dtBody.appendChild(el("div", "note", "برای این عنوان لینکی ثبت نشده است."));

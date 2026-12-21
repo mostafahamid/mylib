@@ -70,3 +70,21 @@ test("episode version metadata survives parsing even for an opaque URL",()=>{
     assert.equal(l.dub,Number(tag==="dub"));
   }
 });
+
+import {previewFromPage, onRequestGet} from "../functions/api/preview.js";
+
+test("Apple TV preview matches the title identifier, type and year", () => {
+  const src = "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?a=1&id=2";
+  const html = '<meta name="apple:content_id" content="umc.cmc.test"><meta property="og:type" content="video.movie">' +
+    '<meta property="og:video" content="' + src.replace("&","&amp;") + '"><script>{"datePublished":"2014-11-07"}</script>';
+  assert.equal(previewFromPage(html,2014,"movie/interstellar","test"),src);
+  assert.equal(previewFromPage(html,2015,"movie/interstellar","test"),null);
+  assert.equal(previewFromPage(html,2014,"show/interstellar","test"),null);
+  assert.equal(previewFromPage(html,2014,"movie/interstellar","other"),null);
+  assert.equal(previewFromPage(html.replace("play-edge.itunes.apple.com","example.com"),2014,"movie/interstellar","test"),null);
+});
+
+test("unrecognized titles never redirect to a supplied URL or to a feature film",async () => {
+  const request = new Request("https://example.org/api/preview?id=https://example.org/movie.mp4");
+  assert.deepEqual(await (await onRequestGet({request})).json(),{src:null});
+});

@@ -164,7 +164,19 @@
   };
 
   const teasers = globalThis.MYLIP_TEASERS;
+  let hlsLibrary;
+  function loadHls() {
+    if (!hlsLibrary) hlsLibrary = new Promise((resolve,reject) => {
+      const script = document.createElement("script");
+      script.src = "hls-1.6.15.min.js";
+      script.onload = () => resolve(window.Hls);
+      script.onerror = () => { hlsLibrary = null; reject(Error("HLS unavailable")); };
+      document.head.append(script);
+    });
+    return hlsLibrary;
+  }
   function playTrailer(title, src) {
+    let hls;
     const box = document.createElement("dialog");
     box.className = "media-dialog";
     const close = document.createElement("button");
@@ -176,13 +188,18 @@
     const video = document.createElement("video");
     video.controls = video.playsInline = true;
     const message = document.createElement("p");
+    message.textContent = "در حال بارگذاری تیزر…";
+    video.onplaying = () => { message.textContent = ""; };
+    const start = () => video.play().catch(error => {
+      if (error.name === "NotAllowedError") message.textContent = "دکمهٔ پخش روی ویدیو را بزن.";
+    });
     const original = src.startsWith("/api/teaser?") ? teasers[Number(src.split("=")[1])][2] : src;
     let triedDirect = src === original;
     video.onerror = () => {
       if (!triedDirect) {
         triedDirect = true;
         video.src = original.replace(/^http:/,"https:");
-        video.play().catch(() => {});
+        start();
         return;
       }
       message.textContent = "سرور تیزر در دسترس نیست یا فایل پخش نمی‌شود.";
@@ -197,6 +214,7 @@
     box.append(close,name,video,message);
     box.onclose = () => {
       video.onerror = null;
+      hls?.destroy();
       video.pause();
       video.removeAttribute("src");
       video.load();
@@ -204,8 +222,22 @@
     };
     document.body.append(box);
     box.showModal();
-    video.src = src;
-    video.play().catch(() => {});
+    if (src.includes(".m3u8") && !video.canPlayType("application/vnd.apple.mpegurl")) {
+      loadHls().then(Hls => {
+        if (!box.open) return;
+        if (!Hls.isSupported()) throw Error("Unsupported player");
+        hls = new Hls({maxBufferLength:20});
+        hls.on(Hls.Events.ERROR, (_,error) => {
+          if (error.fatal) video.onerror?.();
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED,start);
+        hls.loadSource(src);
+        hls.attachMedia(video);
+      }).catch(() => video.onerror?.());
+    } else {
+      video.src = src;
+      start();
+    }
   }
   const teaserPath = n => "/api/teaser?id=" + n;
   LIB.teaserRail = () => {
@@ -224,13 +256,42 @@
     });
     return section;
   };
-  LIB.trailer = (button,row,rec) => {
+  LIB.trailer = async (button,row,rec) => {
     if (!button) return;
     const n = teasers.findIndex(([title,id]) => id ? id === row[12] :
       row[2] === 0 && row[0].replace(/[آ-ی‌\s]+|\b(?:19|20)\d\d\b/g,"").toLowerCase() === title.replace(/ /g,"").toLowerCase());
     const src = n >= 0 ? teaserPath(n) :
       /^https:\/\/[^?#]+\.(mp4|webm|m4v)(?:[?#]|$)/i.test(rec.trailer) ? rec.trailer : "";
-    button.hidden = !src;
-    button.onclick = src ? () => playTrailer(row[0],src) : null;
+    const token = button._request = Symbol();
+    button.hidden = false;
+    button.classList.remove("unavailable");
+    button.disabled = true;
+    button.onclick = null;
+    button.textContent = "بررسی تیزر…";
+    button.setAttribute("aria-live","polite");
+    let preview = src;
+    if (!preview && row[12]) {
+      try {
+        const res = await fetch("/api/preview?id=" + encodeURIComponent(row[12]), {signal:AbortSignal.timeout(12000)});
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (data.src?.startsWith("https://play-edge.itunes.apple.com/")) preview = data.src;
+      } catch {
+        if (button._request !== token) return;
+        button.disabled = false;
+        button.textContent = "بررسی دوبارهٔ تیزر";
+        button.onclick = () => LIB.trailer(button,row,rec);
+        return;
+      }
+    }
+    if (button._request !== token) return;
+    if (!preview) {
+      button.classList.add("unavailable");
+      button.textContent = "تیزر موجود نیست";
+      return;
+    }
+    button.disabled = false;
+    button.textContent = "▶ پخش تیزر";
+    button.onclick = () => playTrailer(row[0],preview);
   };
 })();

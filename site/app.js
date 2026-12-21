@@ -644,8 +644,8 @@
     }
     updateDetailSaveButton(i);
     if (detailHint) detailHint.textContent = rec && rec.s
-      ? "برای شروع، تماشای اولین قسمت را انتخاب کن؛ فصل‌ها و کیفیت‌های دیگر پایین‌تر قرار دارند."
-      : first ? "نسخه‌های موجود را در ادامه بر اساس دوبله، زیرنویس و کیفیت انتخاب کن."
+      ? "برای پخش، دانلود یا کپی لینک هر قسمت، بخش «تماشا و دریافت» را باز کن."
+      : first ? "برای پخش فیلم کامل و انتخاب کیفیت، بخش «تماشا و دریافت» را باز کن."
       : "برای این عنوان هنوز نسخهٔ قابل پخش ثبت نشده است؛ اطلاعات و لینک‌های موجود را بررسی کن.";
     if (detailSave) detailSave.onclick = () => {
       const favs = readDetailFavs();
@@ -1206,6 +1206,7 @@
             }
           };
           applyVersion(links[0]);
+          acts.append(LIB.copyDownload(dl));
           cell.appendChild(acts);
 
           cell.append(LIB.episodePicker(links, links[0], applyVersion), size);
