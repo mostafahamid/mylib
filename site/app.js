@@ -1168,31 +1168,63 @@
 
           const acts = document.createElement("div");
           acts.className = "acc-ep-acts";
+          let playBtn = null;
           if (playable.length) {
             const pa = document.createElement("a");
             pa.className = "acc-act play";
             pa.textContent = "▶";
-            pa.title = "پخش";
-            pa.href = epHref(playable[0][0], season, ep);
             acts.appendChild(pa);
+            playBtn = pa;
           } else if (hasNative()) {
             const nb = document.createElement("button");
             nb.type = "button";
             nb.className = "acc-act play";
             nb.textContent = "▶";
             nb.title = "پخش در برنامه";
-            nb.addEventListener("click", () => playNative(links[0][0]));
             acts.appendChild(nb);
+            playBtn = nb;
           }
           const dl = document.createElement("a");
           dl.className = "acc-act dl";
-          dl.href = links[0][0];
           dl.target = "_blank";
           dl.rel = "noopener";
-          dl.title = "دانلود قسمت " + (ep || "");
           dl.textContent = "⤓";
           acts.appendChild(dl);
+
+          const applyVersion = (l) => {
+            q.textContent = l[1] || "دانلود";
+            dl.href = l[0];
+            dl.title = "دانلود قسمت " + (ep || "") + (l[1] ? " · " + l[1] : "");
+            if (!playBtn) return;
+            if (playBtn.tagName === "A") {
+              if (isPlayable(l[0])) {
+                playBtn.href = epHref(l[0], season, ep);
+                playBtn.title = "پخش" + (l[1] ? " · " + l[1] : "");
+                playBtn.classList.remove("off");
+              } else {
+                playBtn.removeAttribute("href");
+                playBtn.classList.add("off");
+                playBtn.title = "این نسخه در مرورگر پخش نمی‌شود؛ دانلودش کن";
+              }
+            } else {
+              playBtn.onclick = () => playNative(l[0]);
+              playBtn.title = "پخش در برنامه";
+            }
+          };
+          applyVersion(links[0]);
           cell.appendChild(acts);
+
+          if (links.length > 1) {
+            const ver = document.createElement("select");
+            ver.className = "ep-version";
+            ver.setAttribute("aria-label", "انتخاب کیفیت و نسخه");
+            links.forEach((v, k) => {
+              const label = [v[1] || "نسخهٔ " + fa(k + 1), v[3] ? "دوبله" : "", v[2] === "hard" ? "چسبیده" : "", v[2] === "soft" ? "زیرنویس" : ""].filter(Boolean).join(" · ");
+              ver.add(new Option(label, k));
+            });
+            ver.onchange = () => applyVersion(links[Number(ver.value)]);
+            cell.appendChild(ver);
+          }
         }
         grid.appendChild(cell);
       }

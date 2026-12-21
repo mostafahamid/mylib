@@ -154,3 +154,5 @@ body.watch-mode #player.locked .pui {display:none!important}
   .poster:not(:has(img.loaded)) {background:linear-gradient(110deg,#20192e 30%,#2d2340 44%,#20192e 59%) 0 0/250% 100%;animation:mylipPoster 1.65s ease-in-out 2}
   @keyframes mylipPoster{to{background-position:165% 0}}
 }
+.acc-ep .ep-version {font-size:12px;padding:6px 8px;min-height:34px;margin-block:6px 0}
+.acc-act.off {opacity:.35;pointer-events:none}

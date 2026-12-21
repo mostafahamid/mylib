@@ -456,22 +456,41 @@
             cell.classList.add("locked");
             cell.appendChild(el("span", "acc-lock", "🔒 قفل"));
           } else {
-            cell.appendChild(el("span", "acc-ep-q", esc(links[0][1] || "دانلود")));
+            const q = el("span", "acc-ep-q", esc(links[0][1] || "دانلود"));
+            cell.appendChild(q);
             const acts = el("div", "acc-ep-acts");
-            const sg = splitPlay(links);
-            const best = sg.dub[0] || sg.sub[0] || sg.other[0];
-            if (best) {
-              const pa = el("a", "acc-act play", "▶");
-              pa.href = "watch.html?u=" + encodeURIComponent(best[0]) + "&title=" + encodeURIComponent(r[0]) + "&i=" + i + "&s=" + season + "&e=" + (ep || "") + "&from=app";
-              acts.appendChild(pa);
-            }
+            const pa = el("a", "acc-act play", "▶");
+            acts.appendChild(pa);
             const dl = el("a", "acc-act dl", "⤓");
-            dl.href = links[0][0];
             dl.target = "_blank";
             dl.rel = "noopener";
-            dl.title = "دانلود قسمت";
             acts.appendChild(dl);
+            const applyVersion = (l) => {
+              q.textContent = l[1] || "دانلود";
+              dl.href = l[0];
+              dl.title = "دانلود قسمت" + (ep ? " " + fa(ep) : "") + (l[1] ? " · " + l[1] : "");
+              if (LIB.isPlayable(l[0])) {
+                pa.href = "watch.html?u=" + encodeURIComponent(l[0]) + "&title=" + encodeURIComponent(r[0]) + "&i=" + i + "&s=" + season + "&e=" + (ep || "") + "&from=app";
+                pa.title = "پخش" + (l[1] ? " · " + l[1] : "");
+                pa.classList.remove("off");
+              } else {
+                pa.removeAttribute("href");
+                pa.classList.add("off");
+                pa.title = "این نسخه در مرورگر پخش نمی‌شود؛ دانلودش کن";
+              }
+            };
+            applyVersion(links[0]);
             cell.appendChild(acts);
+            if (links.length > 1) {
+              const ver = el("select", "ep-version");
+              ver.setAttribute("aria-label", "انتخاب کیفیت و نسخه");
+              links.forEach((v, k) => {
+                const label = [v[1] || "نسخهٔ " + fa(k + 1), v[3] ? "دوبله" : "", v[2] === "hard" ? "چسبیده" : "", v[2] === "soft" ? "زیرنویس" : ""].filter(Boolean).join(" · ");
+                ver.add(new Option(label, k));
+              });
+              ver.onchange = () => applyVersion(links[Number(ver.value)]);
+              cell.appendChild(ver);
+            }
           }
           grid.appendChild(cell);
         });
