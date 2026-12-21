@@ -19,14 +19,14 @@ android {
         applicationId = "com.buffy.library.nativeapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.0"
+        versionCode = 6
+        versionName = "2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // CI debug signing keys rotate. Install the v2 preview alongside the previous app.
+    // CI debug signing keys rotate. Keep the prior preview and its local data installed.
     buildTypes {
-        getByName("debug") { applicationIdSuffix = ".preview2" }
+        getByName("debug") { applicationIdSuffix = ".preview3" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

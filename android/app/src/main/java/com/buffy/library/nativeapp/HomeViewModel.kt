@@ -9,7 +9,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = CatalogRepository(CatalogApi.create()) { app.assets.open(it) }
+    private val api = CatalogApi.create()
+    internal val media = TitleMedia(api)
+    private val repo = CatalogRepository(api) { app.assets.open(it) }
     var catalog by mutableStateOf<Catalog?>(null)
         private set
     var loading by mutableStateOf(false)
@@ -31,6 +33,29 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     var detailLoading by mutableStateOf(false)
         private set
     private var detailJob: Job? = null
+    private var previewJob: Job? = null
+    var previewLoading by mutableStateOf(false)
+        private set
+    var previewError by mutableStateOf(false)
+        private set
+
+    fun lookupPreview(title: Title) {
+        if (title.id.isBlank() || title != selected || details?.trailer != null || previewLoading) return
+        previewLoading = true
+        previewError = false
+        previewJob = viewModelScope.launch {
+            try {
+                val url = media.preview(title.id)
+                if (url != null && selected == title) details = details?.copy(trailer = url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                previewError = true
+            } finally {
+                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) previewLoading = false
+            }
+        }
+    }
 
     private val history = app.getSharedPreferences("history", Application.MODE_PRIVATE)
     var recent by mutableStateOf(emptyList<String>())
@@ -89,6 +114,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun select(title: Title?) {
         if (selected !== title) selectedFromBundle = bundled
         detailJob?.cancel()
+        previewJob?.cancel()
+        previewLoading = false
+        previewError = false
         details = null
         detailLoading = title != null
         detailError = false
@@ -98,6 +126,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             details = attempt { repo.details(title, selectedFromBundle) }
             detailError = details == null
             detailLoading = false
+            if (details != null && details?.trailer == null) lookupPreview(title)
         }
     }
 

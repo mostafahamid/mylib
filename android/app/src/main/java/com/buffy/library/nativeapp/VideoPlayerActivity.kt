@@ -37,6 +37,8 @@ class VideoPlayerActivity : ComponentActivity() {
     private lateinit var labels: Array<String>
     private lateinit var episodeLabel: String
     private val titleName by lazy { intent.getStringExtra("title").orEmpty() }
+    private val trailer by lazy { intent.getBooleanExtra("trailer", false) }
+    private fun resumeAt(): Long = if (trailer) 0L else history.getLong(key, 0)
     private val key get() = "$titleName · $episodeLabel"
     private val queue by lazy {
         val raw = if (intent.getBooleanExtra("seriesQueue", false))
@@ -169,7 +171,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 setTextColor(Color.WHITE)
                 textSize = 16f
             })
-            addView(button(getString(R.string.retry)) { load(history.getLong(key, 0), true) })
+            addView(button(getString(R.string.retry)) { load(resumeAt(), true) })
             if (urls.size > 1) addView(button("نسخهٔ دیگر") { selectTrack(C.TRACK_TYPE_VIDEO, "نسخهٔ دیگر") })
         }
         root.addView(errorPanel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -202,7 +204,7 @@ class VideoPlayerActivity : ComponentActivity() {
         screen.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (exo.currentPosition > 0 && !exo.isCurrentMediaItemLive) {
+                if (!trailer && exo.currentPosition > 0 && !exo.isCurrentMediaItemLive) {
                     history.edit().putLong(key, exo.currentPosition).apply()
                 }
                 val backup = urls.indices.filter { it !in attempted }
@@ -210,7 +212,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 if (backup != null && !exo.isCurrentMediaItemLive) {
                     selected = backup
                     toast("تلاش با نسخهٔ دیگر · " + labels[backup])
-                    load(history.getLong(key, 0), true)
+                    load(resumeAt(), true)
                     return
                 }
                 val cause = error.cause
@@ -224,6 +226,7 @@ class VideoPlayerActivity : ComponentActivity() {
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
+                    if (trailer) return
                     history.edit().remove(key).putBoolean("seen:$key", true)
                         .remove("time:$titleName").remove("last:$titleName").apply()
                     if (queueIndex + 1 < queue.size) startCountdown()
@@ -239,7 +242,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 }, delayMs)
             }
         })
-        load(pendingPosition ?: history.getLong(key, 0), resume)
+        load(pendingPosition ?: resumeAt(), resume)
         pendingPosition = null
         screen.postDelayed(checkpoint, 5000)
     }
@@ -251,7 +254,11 @@ class VideoPlayerActivity : ComponentActivity() {
         attempted.add(selected)
         player?.apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon().clearOverrides().build()
-            setMediaItem(MediaItem.fromUri(urls[selected]), position)
+            val uri = urls[selected]
+            val item = MediaItem.Builder().setUri(uri)
+            if (trailer && !uri.substringBefore('?').endsWith(".m3u8", ignoreCase = true) &&
+                uri.contains("/api/teaser?")) item.setMimeType(MimeTypes.VIDEO_MP4)
+            setMediaItem(item.build(), position)
             prepare()
             playWhenReady = play
         }
@@ -347,7 +354,7 @@ class VideoPlayerActivity : ComponentActivity() {
         setEpisode(queueIndex + 1)
         selected = labels.indexOf(preferred).coerceAtLeast(0)
         heading.text = key
-        load(history.getLong(key, 0), true)
+        load(resumeAt(), true)
     }
 
     private fun styleCaptions() {
@@ -369,6 +376,7 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     private fun savePosition() {
+        if (trailer) return
         val exo = player ?: return
         if (exo.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING) && !exo.isCurrentMediaItemLive) {
             if (exo.currentPosition < 1000) return
@@ -398,6 +406,7 @@ class VideoPlayerActivity : ComponentActivity() {
         cueGeneration++
         screen.removeCallbacks(checkpoint)
         savePosition()
+        if (trailer) pendingPosition = player?.currentPosition
         resume = player?.playWhenReady ?: resume
         screen.player = null
         player?.release()

@@ -7,8 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
 // Keep individual covers recognizable by color when a poster host is offline.
-private fun Modifier.coverBackground(index: Int) = drawBehind {
+internal fun Modifier.coverBackground(index: Int) = drawBehind {
     val tint = Color.hsl(202f + (index * 47 % 140), 0.53f, 0.40f)
     val origin = Offset(size.width * 0.28f, size.height * 0.26f)
     drawRect(Brush.radialGradient(listOf(tint, Panel), origin, size.maxDimension * 0.85f))
@@ -116,54 +114,11 @@ internal fun Discover(catalog: Catalog, home: HomeViewModel, navigate: (Tab) -> 
                 val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
                 if (version != installed) TextButton(onClick = {
                     runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-                }, modifier = Modifier.fillMaxWidth()) { Text("نسخهٔ منتشرشدهٔ MyLip · $version ↗") }
+                }, modifier = Modifier.fillMaxWidth()) { Text("نسخهٔ منتشرشدهٔ mylip · $version ↗") }
             }
         }
-        if (catalog.featured.isNotEmpty()) item {
-            val pager = rememberPagerState { catalog.featured.size }
-            LaunchedEffect(pager, catalog.featured.size) {
-                while (catalog.featured.size > 1) {
-                    delay(7000)
-                    if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % catalog.featured.size)
-                }
-            }
-            HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp) { i ->
-                val feature = catalog.featured[i]
-                val title = feature.title
-                Box(
-                    Modifier.fillMaxWidth().height(286.dp).clip(RoundedCornerShape(24.dp))
-                        .coverBackground(title.index)
-                        .clickable { home.select(title) }.testTag("feature-$i")
-                ) {
-                    Artwork(feature.backdrop ?: title.posterUrl, Modifier.matchParentSize())
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        listOf(Color(0x28000000), Color(0x2608040F), Color(0xF510091F)))))
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SaveButton(title, home)
-                        Rating(title.rating)
-                    }
-                    Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                        Text(feature.displayName, style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text((listOf(title.year.toString()) + catalog.genresFor(title).take(3)).joinToString("  •  "),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = { home.select(title) }, contentPadding = PaddingValues(horizontal = 16.dp)) {
-                            Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("تماشا و دانلود")
-                        }
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                repeat(catalog.featured.size) { i ->
-                    val current = pager.currentPage == i
-                    Box(Modifier.size(if (current) 22.dp else 6.dp, 6.dp)
-                        .background(if (current) Lilac else Color(0xFF474254), CircleShape))
-                }
-            }
-        }
+        if (catalog.featured.isNotEmpty()) item { Spotlight(catalog, home) }
+        if (catalog.clips.isNotEmpty()) item { TrailerShelf(catalog.clips) }
         picks.take(2).forEach { (name, titles) -> item { Shelf(name, titles, home) } }
         if (catalog.anime.isNotEmpty()) item {
             Shelf("انیمه", catalog.anime.filter { it.type == 2 }.take(16), home) { navigate(Tab.Anime) }

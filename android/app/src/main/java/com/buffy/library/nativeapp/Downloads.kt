@@ -31,7 +31,7 @@ data class DownloadTarget(val title: String, val episode: Episode, val source: S
         val safeName = displayName.replace(Regex("""[^\p{L}\p{N} _.-]"""), " ")
             .replace(Regex("""\s+"""), " ").trim().take(68)
         val suffix = source.extension?.let { ".$it" }.orEmpty()
-        return "MyLip-$safeName-$stamp$suffix"
+        return "mylip-$safeName-$stamp$suffix"
     }
 }
 

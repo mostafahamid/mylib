@@ -63,7 +63,26 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                 item {
                     Header(title, details, home)
                     if (details != null) {
-                        if (details.synopsis.isNotBlank()) Synopsis(details.synopsis)
+                        val trailer = details.trailer
+                        Button(
+                            onClick = {
+                                if (trailer != null) playPreview(context, title.name, trailer)
+                                else home.lookupPreview(title)
+                            },
+                            enabled = trailer != null || home.previewError,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("title-trailer"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            if (trailer != null) Icon(Icons.Default.PlayArrow, null)
+                            Text(when {
+                                trailer != null -> "پخش تیزر"
+                                home.previewLoading -> "بررسی تیزر…"
+                                home.previewError -> "بررسی دوبارهٔ تیزر"
+                                else -> "تیزر موجود نیست"
+                            })
+                        }
+                        Synopsis(details.synopsis.ifBlank { "برای این عنوان هنوز خلاصه‌ای ثبت نشده است." })
                         Extras(details)
                     }
                     if (last != null && last.sources.any { it.playable }) {
@@ -95,6 +114,9 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                                         )
                                     }
                                 }
+                            }
+                            if (season > 0 && details != null) item {
+                                SeriesSize(home.media, title, details, season)
                             }
                             if (season > 0) item {
                                 Subheading("قسمت‌ها", "%,d قسمت".format(episodes.size))
@@ -130,7 +152,7 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                         }
                         item { Subheading("لینک‌های دانلود و پخش", if (season != null) episode.label else "") }
                         itemsIndexed(episode.sources) { i, item ->
-                            SourceRow(title, episode, item, i, details) { downloading = i }
+                            SourceRow(home.media, title, episode, item, i, details) { downloading = i }
                         }
                     }
                 }
@@ -204,7 +226,7 @@ private fun Subheading(label: String, caption: String) {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int, details: Details?, download: () -> Unit) {
+private fun SourceRow(media: TitleMedia, title: Title, episode: Episode, source: Source, index: Int, details: Details?, download: () -> Unit) {
     val context = LocalContext.current
 
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
@@ -219,12 +241,14 @@ private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int
                 }
             }
             if (!source.isStream && source.playable) {
-                var size by remember(source.url) { mutableStateOf("") }
-                TextButton(onClick = {
-                    size = "در حال بررسی…"
-                }, enabled = size == "" || size == "حجم نامشخص") { Text(size.ifEmpty { "بررسی حجم فایل" }) }
-                LaunchedEffect(size, source.url) {
-                    if (size == "در حال بررسی…") size = fileSize(source.url)
+                var retry by remember(source.url) { mutableIntStateOf(0) }
+                var size by remember(source.url, retry) { mutableStateOf<String?>(null) }
+                LaunchedEffect(source.url, retry) {
+                    size = media.bytes(title, source)?.let(::formatSize) ?: "حجم نامشخص"
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(size ?: "بررسی حجم…", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (size == "حجم نامشخص") TextButton({ retry++ }) { Text("تلاش دوباره") }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -243,26 +267,15 @@ private fun SourceRow(title: Title, episode: Episode, source: Source, index: Int
                     Spacer(Modifier.width(5.dp))
                     Text("دانلود")
                 }
-                IconButton({ context.copyLink(source) }, Modifier.testTag("copy-$index")) {
-                    Icon(painterResource(R.drawable.ic_copy), "کپی لینک " + source.label, tint = Lilac)
+                TextButton({ context.copyLink(source) }, Modifier.testTag("copy-$index"),
+                    contentPadding = PaddingValues(4.dp)) {
+                    Icon(painterResource(R.drawable.ic_copy), null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("کپی لینک")
                 }
             }
         }
     }
-}
-
-private val sizeClient by lazy {
-    okhttp3.OkHttpClient.Builder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
-}
-
-private suspend fun fileSize(url: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-    runCatching {
-        sizeClient.newCall(okhttp3.Request.Builder().url(url).head().build()).execute().use {
-            val bytes = it.header("Content-Length")?.toLongOrNull() ?: 0
-            if (it.isSuccessful && bytes > 0 && it.header("Content-Type")?.contains("text/") != true)
-                "%.1f MB".format(bytes / 1048576.0) else "حجم نامشخص"
-        }
-    }.getOrDefault("حجم نامشخص")
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -283,23 +296,22 @@ private fun launchEpisode(context: android.content.Context, title: Title, episod
 
 @Composable
 private fun Extras(details: Details) {
-    val context = LocalContext.current
-    val info = listOf(details.status, details.next.takeIf { it.isNotBlank() }?.let { "قسمت بعد · $it" })
-        .filterNotNull().filter { it.isNotBlank() }
+    val info = listOfNotNull(
+        details.status.takeIf { it.isNotBlank() },
+        details.next.takeIf { it.isNotBlank() }?.let { "قسمت بعد · $it" },
+        details.runtime.takeIf { it > 0 }?.let { "$it دقیقه" },
+        details.directors.takeIf { it.isNotEmpty() }?.let { "کارگردان · " + it.joinToString("، ") }
+    )
     if (info.isNotEmpty()) Text(info.joinToString("    "), Modifier.padding(16.dp), color = Lilac)
-    details.trailer?.let { url ->
-        OutlinedButton({
-            runCatching {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-            }.onFailure { context.toast("امکان باز کردن تریلر وجود ندارد") }
-        }, Modifier.padding(horizontal = 16.dp)) { Text("تماشای تریلر") }
-    }
     if (details.cast.isNotEmpty()) {
         Subheading("بازیگران", "")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             items(details.cast) { (name, image) ->
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Artwork(image, Modifier.size(72.dp).clip(CircleShape).background(Panel))
+                    if (image != null) Artwork(image, Modifier.size(72.dp).clip(CircleShape).background(Panel))
+                    else Box(Modifier.size(72.dp).background(Panel, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(name.take(1), style = MaterialTheme.typography.titleLarge, color = Lilac)
+                    }
                     Text(name, maxLines = 2, style = MaterialTheme.typography.bodySmall)
                 }
             }

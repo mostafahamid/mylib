@@ -12,6 +12,10 @@ import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.http.GET
+import retrofit2.http.Query
+import retrofit2.http.POST
+import retrofit2.http.Body
+import okhttp3.RequestBody
 import retrofit2.http.Streaming
 import retrofit2.http.Path
 
@@ -23,6 +27,12 @@ interface CatalogApi {
     @Streaming
     @GET("shards-{number}.js")
     suspend fun shard(@Path("number") number: Int): ResponseBody
+
+    @GET("api/preview")
+    suspend fun preview(@Query("id") id: String): ResponseBody
+
+    @POST("api/size")
+    suspend fun size(@Body request: RequestBody): ResponseBody
 
     companion object {
         fun create(baseUrl: String = "https://mylib-site.pages.dev/"): CatalogApi =
@@ -63,7 +73,10 @@ data class Title(
     fun matches(bit: Int) = bit < 0 || (categories and (1L shl bit)) != 0L
 }
 
-data class Feature(val title: Title, val displayName: String, val backdrop: String?)
+data class Feature(
+    val title: Title, val displayName: String, val backdrop: String?,
+    val original: String = "", val story: String = "", val preview: String? = null,
+)
 
 data class Catalog(
     val movies: List<Title>,
@@ -72,6 +85,7 @@ data class Catalog(
     val genres: Map<Int, String>,
     val featured: List<Feature>,
     val release: Pair<String, String>? = null,
+    val clips: List<Feature> = emptyList(),
 ) {
     val all = (movies + series + extras).sortedBy { it.index }
     val anime = extras.filter { it.type == 2 || it.type == 3 }
@@ -174,13 +188,15 @@ internal fun parseIndex(script: String): Catalog {
 
     val categories = assignment("LIB_META")?.asJsonObject?.getAsJsonArray("categories")
         ?.associate { it.asJsonObject.run { get("bit").asInt to get("label").asString } }.orEmpty()
-    val featured = assignment("LIB_FEATURED")?.asJsonArray?.mapNotNull { item ->
+    fun features(key: String) = assignment(key)?.asJsonArray?.mapNotNull { item ->
         val data = item.asJsonObject
         val id = data["i"].asInt
         fun lookup(list: List<Title>) = list.getOrNull(list.binarySearchBy(id) { it.index })
         val title = lookup(movies) ?: lookup(series) ?: lookup(extras) ?: return@mapNotNull null
         Feature(title, data["fa"]?.asString.orEmpty().ifBlank { title.name },
-            imageUrl(data["b"]?.asString.orEmpty(), 780))
+            imageUrl(data["b"]?.asString.orEmpty(), 780),
+            data["en"]?.asString.orEmpty(), data["ov"]?.asString.orEmpty(),
+            previewUrl(data["preview"]?.asString))
     }.orEmpty()
     val release = assignment("LIB_META")?.asJsonObject?.get("release")?.takeIf { it.isJsonObject }
         ?.asJsonObject?.let {
@@ -188,5 +204,8 @@ internal fun parseIndex(script: String): Catalog {
             val name = it["version"]?.asString.orEmpty()
             if (url.startsWith("https://") && name.isNotBlank()) name to url else null
         }
-    return Catalog(movies, series, extras, categories, featured, release)
+    // Retain original indices for the detail shards even when the rows arrive out of order.
+    return Catalog(movies.sortedByDescending { it.updated }, series.sortedByDescending { it.updated },
+        extras.sortedByDescending { it.updated }, categories, features("LIB_FEATURED"), release,
+        features("LIB_CLIPS").filter { it.preview != null })
 }

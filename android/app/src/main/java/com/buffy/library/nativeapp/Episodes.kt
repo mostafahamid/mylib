@@ -22,6 +22,8 @@ data class Details(
     val status: String,
     val next: String,
     val introEnd: Int,
+    val directors: List<String> = emptyList(),
+    val runtime: Int = 0,
 )
 
 private fun JsonArray.source(dubbed: Boolean = false): Source? {
@@ -29,11 +31,11 @@ private fun JsonArray.source(dubbed: Boolean = false): Source? {
     if (!url.startsWith("https://")) return null
     val label = listOfNotNull(
         get(1).asString.ifBlank { "نسخهٔ اصلی" },
-        if (dubbed || (size() > 3 && get(3).asInt == 1)) "دوبله" else null,
-        when (get(2).asString) {
-            "soft" -> "زیرنویس قابل انتخاب"
+        if (dubbed || (size() > 3 && get(3).asInt == 1)) "دوبله" else when (get(2).asString) {
+            "soft" -> "زیرنویس فارسی قابل انتخاب"
             "hard" -> "زیرنویس چسبیده"
-            else -> null
+            "nosub" -> "بدون زیرنویس"
+            else -> "وضعیت زیرنویس نامشخص"
         }
     ).joinToString(" · ")
     return Source(url, label)
@@ -72,7 +74,8 @@ internal fun parseDetails(script: String, title: Title): Details {
         record["on"]?.asString.orEmpty(),
         imageUrl(record["b"]?.asString.orEmpty(), 780),
         record["ad"]?.asString.orEmpty(),
-        record["trailer"]?.asString?.takeIf { it.startsWith("https://") },
+        previewUrl(record["preview"]?.asString) ?: previewUrl(record["trailer"]?.asString)
+            ?: sourceTeaser(title),
         record.getAsJsonArray("cast")?.map { actor ->
             val pair = actor.asJsonArray
             pair[0].asString to imageUrl(pair[1].asString, 185)
@@ -80,5 +83,7 @@ internal fun parseDetails(script: String, title: Title): Details {
         record["status"]?.asString.orEmpty(),
         record["next"]?.asString.orEmpty(),
         record["introEnd"]?.asInt ?: 0,
+        record.getAsJsonArray("directors")?.map { it.asString }.orEmpty(),
+        record["runtime"]?.asInt ?: 0,
     )
 }

@@ -14,6 +14,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Bundle the current MyLip catalog from main
+        run: |
+          git fetch --depth=1 origin main
+          git restore --source FETCH_HEAD -- site/data-index.js 'site/shards-*.js'
+          grep -q '^window.LIB_CLIPS=' site/data-index.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,11 +31,14 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug testDebugUnitTest
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk'
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk mylip.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs mylip.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging mylip.apk | grep -E "^(package:|application-label:)"
       - uses: actions/upload-artifact@v4
         with:
-          name: MyLib-Android-Debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: mylip-Android-APK
+          path: mylip.apk
           if-no-files-found: error
       - name: Enable hardware acceleration for Android tests
         run: sudo chown "$USER" /dev/kvm
