@@ -129,7 +129,7 @@ const EP_RE = /s\d{1,2}e\d{1,3}|[?&]episode=|\bقسمت\s*\d|فصل\s*\d/i;
 const DUB_RE = /دوبله|دوزبانه|dubbed|dub\b|dual[.\-_ ]?audio|2dub/i;
 const HARD_RE = /hardsub|hard[.\-_ ]?sub|چسبیده/i;
 const SOFT_RE = /softsub|soft[.\-_ ]?sub|subbed|blusub|farsi[.\-_ ]?sub|\/sub\/|زیرنویس/i;
-const NOSUB_RE = /nosub|no[.\-_ ]?sub/i;
+const NOSUB_RE = /no[.\-_ ]?sub|بدون[ \u200c]*زیر[ \u200c]*نویس/i;
 
 function rankText(t) {
   t = String(t || "").toLowerCase();
@@ -159,9 +159,9 @@ function qLabel(l) {
 
 function subType(l) {
   const s = l.u + " " + l.l + " " + l.q;
+  if (NOSUB_RE.test(s)) return "nosub";
   if (HARD_RE.test(s)) return "hard";
   if (SOFT_RE.test(s)) return "soft";
-  if (NOSUB_RE.test(s)) return "nosub";
   // the post itself is a hardsub release (tag from refresh_f2mland.js)
   if (l.h) return "hard";
   return "";

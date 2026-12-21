@@ -61,6 +61,32 @@
 
   LIB.SUB_LABEL = { soft: "softsub", hard: "hardsub", nosub: "بدون زیرنویس" };
 
+  // Episode tuples contain URL, quality, subtitle type and dub flag.
+  // Missing subtitle metadata does not establish that a file has no subtitles.
+  LIB.episodeLabel = function (link, index = 0) {
+    const type = link[3] ? "دوبله" :
+      link[2] === "hard" ? "زیرنویس چسبیده" :
+      link[2] === "soft" ? "زیرنویس فارسی" :
+      link[2] === "nosub" ? "بدون زیرنویس" : "زیرنویس نامشخص";
+    return (link[1] || "نسخهٔ " + LIB.fa(index + 1)) + " · " + type;
+  };
+
+  LIB.episodePicker = function (links, selected, onChange) {
+    if (links.length === 1) {
+      const label = document.createElement("span");
+      label.className = "ep-version";
+      label.textContent = LIB.episodeLabel(selected);
+      return label;
+    }
+    const picker = document.createElement("select");
+    picker.className = "ep-version";
+    picker.setAttribute("aria-label", "انتخاب کیفیت و نسخه");
+    links.forEach((link, i) => picker.add(new Option(LIB.episodeLabel(link, i), i)));
+    picker.selectedIndex = links.indexOf(selected);
+    picker.onchange = () => onChange(links[picker.selectedIndex]);
+    return picker;
+  };
+
   LIB.watchUrl = function (url, title, i, fromApp) {
     let h = "watch.html?u=" + encodeURIComponent(url) + "&title=" + encodeURIComponent(title || "");
     if (i != null && i !== "") h += "&i=" + encodeURIComponent(i);

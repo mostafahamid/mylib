@@ -38,9 +38,7 @@
   }
 
   function watchHref(link, season, ep) {
-    const meta = [link[1], link[2] === "soft" ? "softsub" : link[2] === "hard" ? "hardsub" : "", link[3] ? "دوبله" : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const meta = LIB.episodeLabel(link);
     const title = [IDX[index][0], season > 0 ? "فصل " + fa(season) : "", ep ? "قسمت " + fa(ep) : "", meta]
       .filter(Boolean)
       .join(" · ");
@@ -48,19 +46,6 @@
     if (season > 0) href += "&s=" + season;
     if (ep) href += "&e=" + ep;
     return href;
-  }
-
-  function qualitiesOf(links) {
-    const seen = new Set();
-    const out = [];
-    for (const l of links) {
-      const q = (l[1] || "").trim();
-      if (q && !seen.has(q)) {
-        seen.add(q);
-        out.push({ label: q, dub: !!l[3] });
-      }
-    }
-    return out.slice(0, 4);
   }
 
   function backdropUrl() {
@@ -140,19 +125,6 @@
       h.textContent = ep ? "قسمت " + fa(ep) : "قسمت بدون شماره";
       body.appendChild(h);
 
-      const qs = qualitiesOf(links);
-      if (qs.length) {
-        const qrow = document.createElement("div");
-        qrow.className = "eps-q-row";
-        for (const q of qs) {
-          const chip = document.createElement("span");
-          chip.className = "eps-q-chip" + (q.dub ? " dub" : "");
-          chip.textContent = q.label + (q.dub ? " دوبله" : "");
-          qrow.appendChild(chip);
-        }
-        body.appendChild(qrow);
-      }
-
       const acts = document.createElement("div");
       acts.className = "eps-acts";
       if (link) {
@@ -177,21 +149,13 @@
         download.rel = "noopener";
         download.target = "_blank";
         acts.append(download);
-        const version = document.createElement("select");
-        version.className = "ep-version";
-        version.setAttribute("aria-label", "انتخاب نسخه");
-        links.forEach((v,k) => version.add(new Option([v[1] || "نسخهٔ " + fa(k+1),
-          v[3] && "دوبله", v[2] === "hard" && "چسبیده", v[2] === "soft" && "زیرنویس"].filter(Boolean).join(" · "), k)));
-        version.value = links.indexOf(link);
-        version.onchange = () => {
-          link = links[Number(version.value)];
+        body.append(LIB.episodePicker(links, link, (selected) => {
+          link = selected;
           art.href = b.href = watchHref(link, activeSeason, ep);
           download.href = link[0];
           const badge = art.querySelector(".eps-q-badge");
           if (badge) badge.textContent = link[1] || "";
-        };
-        body.querySelector(".eps-q-row")?.remove();
-        body.append(version);
+        }));
       } else {
         const note = document.createElement("span");
         note.className = "eps-note";

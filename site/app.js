@@ -1192,14 +1192,15 @@
           acts.appendChild(dl);
 
           const applyVersion = (l) => {
+            const label = LIB.episodeLabel(l, links.indexOf(l));
             q.textContent = l[1] || "دانلود";
             dl.href = l[0];
-            dl.title = "دانلود قسمت " + (ep || "") + (l[1] ? " · " + l[1] : "");
+            dl.title = "دانلود قسمت " + (ep || "") + " · " + label;
             if (!playBtn) return;
             if (playBtn.tagName === "A") {
               if (isPlayable(l[0])) {
                 playBtn.href = epHref(l[0], season, ep);
-                playBtn.title = "پخش" + (l[1] ? " · " + l[1] : "");
+                playBtn.title = "پخش · " + label;
                 playBtn.classList.remove("off");
               } else {
                 playBtn.removeAttribute("href");
@@ -1208,23 +1209,13 @@
               }
             } else {
               playBtn.onclick = () => playNative(l[0]);
-              playBtn.title = "پخش در برنامه";
+              playBtn.title = "پخش در برنامه · " + label;
             }
           };
           applyVersion(links[0]);
           cell.appendChild(acts);
 
-          if (links.length > 1) {
-            const ver = document.createElement("select");
-            ver.className = "ep-version";
-            ver.setAttribute("aria-label", "انتخاب کیفیت و نسخه");
-            links.forEach((v, k) => {
-              const label = [v[1] || "نسخهٔ " + fa(k + 1), v[3] ? "دوبله" : "", v[2] === "hard" ? "چسبیده" : "", v[2] === "soft" ? "زیرنویس" : ""].filter(Boolean).join(" · ");
-              ver.add(new Option(label, k));
-            });
-            ver.onchange = () => applyVersion(links[Number(ver.value)]);
-            cell.appendChild(ver);
-          }
+          cell.appendChild(LIB.episodePicker(links, links[0], applyVersion));
         }
         grid.appendChild(cell);
       }

@@ -70,7 +70,7 @@ function extractDownloads(html) {
   html = String(html || "");
   const out = [];
   const seen = new Set();
-  const add = (url, q, season, ep, dub, force) => {
+  const add = (url, q, season, ep, dub, force, label = "") => {
     url = decodeHtml(url);
     if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) return;
     // player/store/affiliate pages, not downloadable files (verified dead, 404)
@@ -82,7 +82,7 @@ function extractDownloads(html) {
     seen.add(url);
     // labels like "دانلود" from the site are not a quality name
     if (q && (!/\d/.test(q) || /^دانلود/i.test(q))) q = "";
-    const obj = { url, quality: q || qualityFromUrl(url), label: "", dub: dub ? 1 : 0 };
+    const obj = { url, quality: q || qualityFromUrl(url), label, dub: dub ? 1 : 0 };
     if (season != null) obj.season = season;
     if (ep != null) obj.episode = ep;
     out.push(obj);
@@ -95,6 +95,11 @@ function extractDownloads(html) {
     const boxAttrs = bm[1];
     const box = bm[2];
     const dub = /zdl-v-dub/i.test(boxAttrs) || /class="[^"]*\bzdl-v-dub\b/i.test(boxAttrs) ? 1 : 0;
+
+    // Preserve explicit version tags even when the file name contains only a quality.
+    const label = /\bzdl-v-nosub\b/i.test(boxAttrs) ? "nosub" :
+      /\bzdl-v-hardsub\b/i.test(boxAttrs) ? "hardsub" :
+      /\bzdl-v-(?:sub|softsub)\b/i.test(boxAttrs) ? "زیرنویس" : "";
 
     // episodes (series pages)
     if (/class="zdl-ep\b/i.test(box)) {
@@ -130,7 +135,7 @@ function extractDownloads(html) {
           q = q || qualityFromAttr(qAttr);
           if (/\bhq\b/i.test(q) && !/1080|720|480|4k/i.test(q)) q = "1080p HQ";
           // a zdl-qs button is a download button even when its URL is a stream URL
-          add(href, q, ep ? currentSeason : null, ep || null, dub, true);
+          add(href, q, ep ? currentSeason : null, ep || null, dub, true, label);
         }
       }
       continue;
