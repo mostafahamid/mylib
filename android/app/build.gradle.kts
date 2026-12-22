@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing reads android/key.properties (not committed) or environment variables.
+val uploadKeyFile = rootProject.file("key.properties")
+val uploadKeyProps = Properties().apply {
+    if (uploadKeyFile.exists()) uploadKeyFile.inputStream().use { load(it) }
+}
+val uploadStorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: uploadKeyProps.getProperty("storeFile")
+val uploadStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: uploadKeyProps.getProperty("storePassword")
+val uploadKeyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: uploadKeyProps.getProperty("keyAlias")
+val uploadKeyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: uploadKeyProps.getProperty("keyPassword")
 
 // Keep index and detail shards from the same publication for offline browsing.
 val catalogAssets = tasks.register<Sync>("catalogAssets") {
@@ -24,9 +36,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (uploadStorePath != null && uploadStorePassword != null && uploadKeyAlias != null && uploadKeyPassword != null) {
+            create("release") {
+                storeFile = rootProject.file(uploadStorePath)
+                storePassword = uploadStorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
+    }
+
     // CI debug signing keys rotate. Keep the prior preview and its local data installed.
+    // Release uses the plain applicationId and the upload key for Google Play.
     buildTypes {
         getByName("debug") { applicationIdSuffix = ".preview3" }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
