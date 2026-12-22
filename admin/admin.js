@@ -29,6 +29,7 @@ function showPanel() {
   loadStats();
   loadItems();
   loadLog();
+  loadAnnouncement();
 }
 
 // ---------- login ----------
@@ -292,6 +293,68 @@ $("next").addEventListener("click", () => {
   state.page += 1;
   loadItems();
 });
+
+// ---------- messages to users ----------
+function showAnnouncementStates(popup, notification) {
+  const text = (item) => item && item.active
+    ? "پیام فعال: " + (item.title ? item.title + " — " : "") + item.body.slice(0, 60)
+    : "پیام فعالی نیست.";
+  $("popupState").textContent = text(popup);
+  $("notifyState").textContent = text(notification);
+}
+async function loadAnnouncement() {
+  try {
+    const r = await api("/api/announcement");
+    showAnnouncementStates(r.popup, r.notification);
+  } catch (_) {}
+}
+async function sendAnnouncement(kind, ids, stateId, btn) {
+  const title = $(ids.title).value.trim();
+  const body = $(ids.body).value.trim();
+  const url = $(ids.url).value.trim();
+  if (!body) {
+    $(stateId).textContent = "متن پیام را بنویس";
+    return;
+  }
+  btn.disabled = true;
+  $(stateId).textContent = "در حال ارسال و انتشار روی سایت…";
+  try {
+    const r = await api("/api/announcement", { kind, title, body, url });
+    showAnnouncementStates(r.popup, r.notification);
+    $(stateId).textContent = r.published
+      ? "ارسال شد و روی سایت منتشر شد."
+      : "ذخیره شد. برای رسیدن به کاربران، «انتشار روی سایت» را بزن.";
+    $(ids.title).value = "";
+    $(ids.body).value = "";
+    $(ids.url).value = "";
+  } catch (err) {
+    $(stateId).textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function clearAnnouncement(kind, stateId, btn) {
+  btn.disabled = true;
+  try {
+    const r = await api("/api/announcement", { kind, clear: true });
+    showAnnouncementStates(r.popup, r.notification);
+    $(stateId).textContent = "حذف شد. برای اعمال روی سایت، «انتشار روی سایت» را بزن.";
+  } catch (err) {
+    $(stateId).textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("popupForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  sendAnnouncement("popup", { title: "popupTitle", body: "popupBody", url: "popupUrl" }, "popupState", e.submitter || $("popupForm").querySelector("button[type=submit], button:not([type])"));
+});
+$("notifyForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  sendAnnouncement("notification", { title: "notifyTitle", body: "notifyBody", url: "notifyUrl" }, "notifyState", e.submitter || $("notifyForm").querySelector("button[type=submit], button:not([type])"));
+});
+$("popupStop").addEventListener("click", (e) => clearAnnouncement("popup", "popupState", e.currentTarget));
+$("notifyStop").addEventListener("click", (e) => clearAnnouncement("notification", "notifyState", e.currentTarget));
 
 // ---------- jobs ----------
 const JOBS = ["checkSources", "searchNew", "build", "deploy", "publish"];

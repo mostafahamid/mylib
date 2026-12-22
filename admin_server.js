@@ -23,6 +23,7 @@ const MANUAL = path.join(ROOT, "posters_manual.json");
 const POSTERS = path.join(ROOT, "posters.json");
 const IMG_DIR = path.join(ROOT, "site", "img");
 const SITE_ORIGIN = "https://mylib-site.pages.dev";
+const ANNOUNCEMENT_FILE = path.join(ROOT, "site", "announcement.json");
 const PAGE_SIZE = 24;
 
 // ---------- login ----------
@@ -411,6 +412,19 @@ function runNode(script, args, extraEnv) {
 
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
 
+// ---------- user messages ----------
+function readAnnouncement() {
+  try {
+    const doc = JSON.parse(fs.readFileSync(ANNOUNCEMENT_FILE, "utf8"));
+    if (doc && typeof doc === "object") return { updatedAt: 0, popup: null, notification: null, ...doc };
+  } catch (_) {}
+  return { updatedAt: 0, popup: null, notification: null };
+}
+function writeAnnouncement(doc) {
+  fs.writeFileSync(ANNOUNCEMENT_FILE + ".tmp", JSON.stringify(doc, null, 2));
+  fs.renameSync(ANNOUNCEMENT_FILE + ".tmp", ANNOUNCEMENT_FILE);
+}
+
 // ---------- routes ----------
 async function api(req, res, url) {
   const p = url.pathname;
@@ -435,6 +449,53 @@ async function api(req, res, url) {
   if (p === "/api/logout" && req.method === "POST") {
     sessions.delete(token);
     return send(res, 200, { ok: true }, { "set-cookie": "adminsession=; Path=/; Max-Age=0" });
+  }
+
+  if (p === "/api/announcement" && req.method === "GET") {
+    return send(res, 200, { ok: true, ...readAnnouncement() });
+  }
+
+  if (p === "/api/announcement" && req.method === "POST") {
+    const body = await readBody(req);
+    const kind = body.kind === "notification" ? "notification" : body.kind === "popup" ? "popup" : null;
+    if (!kind) return send(res, 400, { error: "نوع پیام نامعتبر است" });
+    const doc = readAnnouncement();
+    if (body.clear) {
+      if (doc[kind]) doc[kind] = { ...doc[kind], active: false };
+      doc.updatedAt = Date.now();
+      writeAnnouncement(doc);
+      return send(res, 200, { ok: true, published: false, ...doc });
+    }
+    const title = String(body.title || "").trim().slice(0, 120);
+    const notice = String(body.body || "").trim().slice(0, 2000);
+    const href = String(body.url || "").trim();
+    if (!notice) return send(res, 400, { error: "متن پیام را بنویس" });
+    if (href && !/^https?:\/\//i.test(href)) return send(res, 400, { error: "لینک باید با http یا https شروع شود" });
+    doc[kind] = {
+      id: Date.now().toString(36) + crypto.randomBytes(2).toString("hex"),
+      title,
+      body: notice,
+      url: href,
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    doc.updatedAt = Date.now();
+    writeAnnouncement(doc);
+    // Publish right away so the apps and the site can read the new message.
+    let published = false;
+    let output = "";
+    const wrangler = wranglerPath();
+    if (wrangler && !running.has("deploy") && !running.has("publish")) {
+      running.set("deploy", Date.now());
+      try {
+        const r = await runNode(wrangler, ["pages", "deploy", "site", "--project-name", "mylib-site", "--commit-dirty=true"]);
+        published = r.code === 0;
+        output = r.out.split("\n").filter(Boolean).slice(-5).join("\n");
+      } finally {
+        running.delete("deploy");
+      }
+    }
+    return send(res, 200, { ok: true, published, output, ...doc });
   }
 
   if (p === "/api/stats") {

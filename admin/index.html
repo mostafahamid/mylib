@@ -41,6 +41,35 @@
     <span id="job" class="job"></span>
   </section>
 
+  <section class="notify" id="notify">
+    <h2>پیام به کاربران</h2>
+    <p class="sub">پیام به همه کاربران برنامه. پس از ارسال، روی سایت منتشر می‌شود. اپ در اولین باز شدن یا حداکثر یک ساعت بعد آن را نشان می‌دهد.</p>
+    <div class="notify-grid">
+      <form id="popupForm" class="notify-box">
+        <h3>پاپ‌اپ داخل برنامه</h3>
+        <label>عنوان<input id="popupTitle" maxlength="60" placeholder="عنوان پیام"></label>
+        <label>متن پیام<textarea id="popupBody" rows="3" maxlength="800" required placeholder="متن پیام برای کاربران"></textarea></label>
+        <label>لینک (اختیاری)<input id="popupUrl" type="url" dir="ltr" placeholder="https://…"></label>
+        <div class="notify-acts">
+          <button class="btn primary">ارسال پاپ‌اپ</button>
+          <button type="button" class="btn" id="popupStop">حذف پاپ‌اپ فعلی</button>
+        </div>
+        <p id="popupState" class="msg" role="status"></p>
+      </form>
+      <form id="notifyForm" class="notify-box">
+        <h3>نوتیفیکیشن گوشی</h3>
+        <label>عنوان<input id="notifyTitle" maxlength="60" placeholder="عنوان نوتیفیکیشن"></label>
+        <label>متن پیام<textarea id="notifyBody" rows="3" maxlength="800" required placeholder="متن نوتیفیکیشن"></textarea></label>
+        <label>لینک (اختیاری)<input id="notifyUrl" type="url" dir="ltr" placeholder="https://…"></label>
+        <div class="notify-acts">
+          <button class="btn primary">ارسال نوتیفیکیشن</button>
+          <button type="button" class="btn" id="notifyStop">توقف نوتیفیکیشن فعلی</button>
+        </div>
+        <p id="notifyState" class="msg" role="status"></p>
+      </form>
+    </div>
+  </section>
+
   <details class="logbox">
     <summary>نسخهٔ اندروید و اطلاع‌رسانی دانلود</summary>
     <form class="add" id="appForm">
