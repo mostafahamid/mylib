@@ -35,7 +35,7 @@ internal fun parseAnnouncement(json: String): Announcement? = try {
         val id = text("id")
         val body = text("body")
         if (id.isBlank() || body.isBlank()) return null
-        AnnouncementMessage(
+        return AnnouncementMessage(
             id = id,
             title = text("title"),
             body = body,
