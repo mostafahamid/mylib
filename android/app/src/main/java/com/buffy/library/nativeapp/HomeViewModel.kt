@@ -22,6 +22,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selected by mutableStateOf<Title?>(null)
         private set
+    private var pendingSelection: String? = null
     private val saved = app.getSharedPreferences("library", Application.MODE_PRIVATE)
     var favorites by mutableStateOf(saved.getStringSet("favorites", emptySet()).orEmpty().toSet())
         private set
@@ -94,15 +95,34 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             failed = false
             try {
                 if (catalog == null) catalog = attempt { repo.bundled() }
+                applyPendingSelection()
                 val fresh = attempt { repo.refresh() }
                 if (fresh != null) {
                     catalog = fresh
                     bundled = false
+                    applyPendingSelection()
                 } else failed = true
             } finally {
                 loading = false
             }
         }
+    }
+
+    // Restores the open details page after the activity is recreated or the app returns from the player.
+    fun restoreSelection(key: String) {
+        val title = catalog?.all?.firstOrNull { it.libraryKey == key }
+        if (title != null) {
+            if (selected == null) select(title)
+        } else {
+            pendingSelection = key
+        }
+    }
+
+    private fun applyPendingSelection() {
+        val key = pendingSelection ?: return
+        val title = catalog?.all?.firstOrNull { it.libraryKey == key } ?: return
+        pendingSelection = null
+        if (selected == null) select(title)
     }
 
     fun toggleFavorite(title: Title) {

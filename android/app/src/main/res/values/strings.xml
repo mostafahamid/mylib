@@ -9,4 +9,7 @@
     <string name="retry">تلاش دوباره</string>
     <string name="http_error">پخش ناموفق بود. کد خطای سرور %1$d</string>
     <string name="playback_error">پخش ناموفق بود · %1$s</string>
+    <string name="size_unavailable">سرور حجم در دسترس نیست · اتصال را بررسی کن</string>
+    <string name="size_unknown">حجم این نسخه مشخص نشد</string>
+    <string name="size_unavailable_total">سرور حجم در دسترس نیست · اتصال را بررسی کن یا VPN را تغییر بده</string>
 </resources>

@@ -35,8 +35,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("selected_key")?.let(home::restoreSelection)
         enableEdgeToEdge()
         setContent { LibraryTheme { Library(home) } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        home.selected?.let { outState.putString("selected_key", it.libraryKey) }
+        super.onSaveInstanceState(outState)
     }
 }
 

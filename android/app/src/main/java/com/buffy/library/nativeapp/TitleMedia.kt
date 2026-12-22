@@ -5,9 +5,11 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -64,6 +66,12 @@ internal fun responseSize(status: Int, type: String?, length: String?, range: St
     }?.takeIf { it > 0 }
 }
 
+internal sealed interface SizeResult {
+    data class Known(val bytes: Long) : SizeResult
+    data object Unknown : SizeResult
+    data object ServerUnavailable : SizeResult
+}
+
 internal class TitleMedia(private val api: CatalogApi) {
     private val client = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()
     private val requests = Semaphore(4)
@@ -75,21 +83,33 @@ internal class TitleMedia(private val api: CatalogApi) {
         previewUrl(src?.takeIf { it.isJsonPrimitive }?.asString)
     }
 
+    suspend fun bytes(title: Title, source: Source): Long? =
+        (size(title, source) as? SizeResult.Known)?.bytes
+
     // Only send catalog URLs and their original row to the site's size endpoint.
-    suspend fun bytes(title: Title, source: Source): Long? = requests.withPermit {
+    suspend fun size(title: Title, source: Source): SizeResult = requests.withPermit {
         val url = source.url
-        if (source.isStream || !source.playable) return@withPermit null
-        synchronized(sizes) { sizes[url] }?.let { return@withPermit it }
+        if (source.isStream || !source.playable) return@withPermit SizeResult.Unknown
+        synchronized(sizes) { sizes[url] }?.let { return@withPermit SizeResult.Known(it) }
         val payload = gson.toJson(mapOf("url" to url, "shard" to title.shard, "index" to title.index))
+        var serverFailed = false
         val remote = try {
             val request = payload.toByteArray().toRequestBody("application/json".toMediaType())
-            api.size(request).use { body ->
-                JsonParser.parseString(body.string()).asJsonObject["bytes"]
-                    ?.takeIf { it.isJsonPrimitive }?.asLong?.takeIf { it > 0 }
+            withTimeout(8_000) {
+                api.size(request).use { body ->
+                    JsonParser.parseString(body.string()).asJsonObject["bytes"]
+                        ?.takeIf { it.isJsonPrimitive }?.asLong?.takeIf { it > 0 }
+                }
             }
+        } catch (_: TimeoutCancellationException) {
+            serverFailed = true
+            null
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) { null }
+        } catch (_: Exception) {
+            serverFailed = true
+            null
+        }
         val bytes = remote ?: withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(Request.Builder().url(url).head().build()).execute().use {
@@ -97,10 +117,12 @@ internal class TitleMedia(private val api: CatalogApi) {
                 }
             }.getOrNull()
         }
-        if (bytes != null) synchronized(sizes) {
-            if (sizes.size >= 1500) sizes.remove(sizes.keys.first())
-            sizes[url] = bytes
-        }
-        bytes
+        if (bytes != null) {
+            synchronized(sizes) {
+                if (sizes.size >= 1500) sizes.remove(sizes.keys.first())
+                sizes[url] = bytes
+            }
+            SizeResult.Known(bytes)
+        } else if (serverFailed) SizeResult.ServerUnavailable else SizeResult.Unknown
     }
 }

@@ -243,12 +243,26 @@ private fun SourceRow(media: TitleMedia, title: Title, episode: Episode, source:
             if (!source.isStream && source.playable) {
                 var retry by remember(source.url) { mutableIntStateOf(0) }
                 var size by remember(source.url, retry) { mutableStateOf<String?>(null) }
+                var failed by remember(source.url, retry) { mutableStateOf(false) }
                 LaunchedEffect(source.url, retry) {
-                    size = media.bytes(title, source)?.let(::formatSize) ?: "حجم نامشخص"
+                    failed = false
+                    size = null
+                    when (val result = media.size(title, source)) {
+                        is SizeResult.Known -> size = formatSize(result.bytes)
+                        SizeResult.Unknown -> {
+                            failed = true
+                            size = context.getString(R.string.size_unknown)
+                        }
+                        SizeResult.ServerUnavailable -> {
+                            failed = true
+                            size = context.getString(R.string.size_unavailable)
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(size ?: "بررسی حجم…", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    if (size == "حجم نامشخص") TextButton({ retry++ }) { Text("تلاش دوباره") }
+                    Text(size ?: "بررسی حجم…", color = if (failed) Gold else Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    if (failed) TextButton({ retry++ }) { Text("تلاش دوباره") }
                 }
             }
             Spacer(Modifier.height(6.dp))

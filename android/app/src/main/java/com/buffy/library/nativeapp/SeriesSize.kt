@@ -38,6 +38,8 @@ internal fun SeriesSize(media: TitleMedia, title: Title, details: Details, seaso
         var open by remember { mutableStateOf(false) }
         var running by remember(episodes, label) { mutableStateOf(false) }
         var result by remember(episodes, label) { mutableStateOf("") }
+        var failedColor by remember(episodes, label) { mutableStateOf(false) }
+        val unavailableText = androidx.compose.ui.platform.LocalContext.current.getString(R.string.size_unavailable_total)
         Box {
             OutlinedButton({ open = true }) { Text("نسخه · $label ▾") }
             DropdownMenu(open, { open = false }, Modifier.heightIn(max = 300.dp)) {
@@ -47,27 +49,37 @@ internal fun SeriesSize(media: TitleMedia, title: Title, details: Details, seaso
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton({ running = !running; result = "" }) { Text(if (running) "لغو" else "محاسبه") }
-            Text(result, color = Lilac, style = MaterialTheme.typography.bodySmall)
+            FilledTonalButton({ running = !running; result = ""; failedColor = false }) { Text(if (running) "لغو" else "محاسبه") }
+            Text(result, color = if (failedColor) Gold else Lilac, style = MaterialTheme.typography.bodySmall)
         }
         LaunchedEffect(running, episodes, label) {
             if (!running) return@LaunchedEffect
             var sum = 0L
             var found = 0
             var count = 0
+            var unavailable = 0
             for (batch in episodes.chunked(4)) {
                 val values = coroutineScope {
                     batch.map { episode ->
-                        async { versionFor(episode, label)?.let { media.bytes(title, it) } }
+                        async { versionFor(episode, label)?.let { media.size(title, it) } }
                     }.awaitAll()
                 }
                 count += batch.size
-                for (value in values.filterNotNull()) { found++; sum += value }
+                for (value in values) {
+                    when (value) {
+                        is SizeResult.Known -> { found++; sum += value.bytes }
+                        SizeResult.ServerUnavailable -> unavailable++
+                        else -> Unit
+                    }
+                }
                 result = "بررسی $count از ${episodes.size} قسمت"
             }
-            result = when (found) {
-                0 -> "حجم نامشخص"
-                episodes.size -> "حجم کل · " + formatSize(sum)
+            failedColor = false
+            result = when {
+                found == 0 && unavailable > 0 -> { failedColor = true; unavailableText }
+                found == 0 -> { failedColor = true; "حجم نامشخص" }
+                found == episodes.size -> "حجم کل · " + formatSize(sum)
+                unavailable > 0 -> "حجم $found از ${episodes.size} قسمت · " + formatSize(sum) + " (${unavailable} قسمت خطا)"
                 else -> "حجم $found از ${episodes.size} قسمت · " + formatSize(sum)
             }
             running = false
