@@ -12,4 +12,7 @@
     <string name="size_unavailable">سرور حجم در دسترس نیست · اتصال را بررسی کن</string>
     <string name="size_unknown">حجم این نسخه مشخص نشد</string>
     <string name="size_unavailable_total">سرور حجم در دسترس نیست · اتصال را بررسی کن یا VPN را تغییر بده</string>
+    <string name="notifications_channel">پیام‌های MyLip</string>
+    <string name="popup_ok">باشه</string>
+    <string name="popup_open_link">باز کردن لینک</string>
 </resources>

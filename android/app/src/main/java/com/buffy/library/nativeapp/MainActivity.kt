@@ -1,5 +1,8 @@
 package com.buffy.library.nativeapp
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private val home by viewModels<HomeViewModel>()
@@ -36,8 +46,34 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("selected_key")?.let(home::restoreSelection)
+        AppNotifications.ensureChannel(this)
+        requestNotificationPermission()
+        scheduleAnnouncementCheck()
         enableEdgeToEdge()
         setContent { LibraryTheme { Library(home) } }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+        }
+    }
+
+    // Checks the admin message file now and then once an hour in the background.
+    private fun scheduleAnnouncementCheck() {
+        val work = WorkManager.getInstance(this)
+        work.enqueueUniquePeriodicWork(
+            "mylip-announcements",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<AnnouncementWorker>(1, TimeUnit.HOURS).build()
+        )
+        work.enqueueUniqueWork(
+            "mylip-announcements-now",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<AnnouncementWorker>().build()
+        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -96,6 +132,23 @@ private fun Library(home: HomeViewModel) {
         query = ""
     }
     val selected = home.selected
+    val context = LocalContext.current
+    val popup = home.popup
+    if (popup != null) {
+        val hasLink = popup.url.startsWith("http://") || popup.url.startsWith("https://")
+        AlertDialog(
+            onDismissRequest = home::dismissPopup,
+            containerColor = Panel,
+            title = if (popup.title.isBlank()) null else { { Text(popup.title, style = MaterialTheme.typography.titleMedium) } },
+            text = { Text(popup.body, style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                if (hasLink) TextButton(onClick = { Announcements.openUrl(context, popup.url); home.dismissPopup() }) {
+                    Text(stringResource(R.string.popup_open_link))
+                } else TextButton(home::dismissPopup) { Text(stringResource(R.string.popup_ok)) }
+            },
+            dismissButton = if (hasLink) { { TextButton(home::dismissPopup) { Text(stringResource(R.string.popup_ok)) } } } else null
+        )
+    }
     if (searching) {
         LaunchedEffect(query) {
             kotlinx.coroutines.delay(1200)

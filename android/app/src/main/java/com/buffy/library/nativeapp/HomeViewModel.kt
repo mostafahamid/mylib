@@ -22,6 +22,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selected by mutableStateOf<Title?>(null)
         private set
+    var popup by mutableStateOf<AnnouncementMessage?>(null)
+        private set
     private var pendingSelection: String? = null
     private val saved = app.getSharedPreferences("library", Application.MODE_PRIVATE)
     var favorites by mutableStateOf(saved.getStringSet("favorites", emptySet()).orEmpty().toSet())
@@ -90,6 +92,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         if (loading) return
+        checkAnnouncement()
         viewModelScope.launch {
             loading = true
             failed = false
@@ -106,6 +109,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false
             }
         }
+    }
+
+    // A message from the admin panel shows as a popup once per user.
+    private fun checkAnnouncement() {
+        viewModelScope.launch {
+            val message = attempt { fetchAnnouncement(api) }?.popup
+            Announcements.pendingPopup(getApplication(), message)?.let { if (popup == null) popup = it }
+        }
+    }
+
+    fun dismissPopup() {
+        popup?.let { Announcements.markPopupSeen(getApplication(), it.id) }
+        popup = null
     }
 
     // Restores the open details page after the activity is recreated or the app returns from the player.

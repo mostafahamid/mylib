@@ -28,6 +28,10 @@ interface CatalogApi {
     @GET("shards-{number}.js")
     suspend fun shard(@Path("number") number: Int): ResponseBody
 
+    @Streaming
+    @GET("announcement.json")
+    suspend fun announcement(): ResponseBody
+
     @GET("api/preview")
     suspend fun preview(@Query("id") id: String): ResponseBody
 
