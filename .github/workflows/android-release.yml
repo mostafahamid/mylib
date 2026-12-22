@@ -1,6 +1,11 @@
 name: Android Release
 
 on:
+  push:
+    branches: [native-android-bootstrap]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-release.yml'
   workflow_dispatch:
 
 permissions:
