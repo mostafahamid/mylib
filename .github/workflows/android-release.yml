@@ -54,7 +54,7 @@ jobs:
           cp android/app/build/outputs/bundle/release/app-release.aab MyLip-release.aab
           "$BT/apksigner" verify --print-certs MyLip-release.apk
           "$BT/aapt" dump badging MyLip-release.apk | grep -E "^(package:|application-label:)"
-          "$BT/aapt" dump badging MyLip-release.apk | grep -q "com.buffy.library.nativeapp' versionCode='6' versionName='2.1'"
+          "$BT/aapt" dump badging MyLip-release.apk | grep -q "com.buffy.library.nativeapp' versionCode='7' versionName='2.2'"
           keytool -printcert -jarfile MyLip-release.aab | grep -E "Owner:|SHA256:"
           sha256sum MyLip-release.apk MyLip-release.aab
       - uses: actions/upload-artifact@v4
