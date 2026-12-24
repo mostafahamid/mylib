@@ -299025,7 +299025,8 @@
     "error": null,
     "dub": true,
     "imdb": "tt36408401",
-    "title_fa": "ماجراهای عمدتا ناگوار کلیف بوث ماجراهای پردردسر کلیف بوث"
+    "title_fa": "ماجراهای عمدتا ناگوار کلیف بوث ماجراهای پردردسر کلیف بوث",
+    "hsub": true
   },
   {
     "url": "https://www.f2mland.top/90906/center-stage-for-murder-2026/",
@@ -495958,7 +495959,9 @@
       }
     ],
     "error": null,
-    "imdb": "tt2191671"
+    "imdb": "tt2191671",
+    "hsub": true,
+    "title_fa": "المنتری ابتدایی"
   },
   {
     "url": "https://www.f2mland.top/series/elite-force/",
@@ -539615,7 +539618,11 @@
         "quality": ""
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "hsub": true,
+    "imdb": "tt30461250",
+    "title_fa": "غدار بیرحم بی رحم"
   },
   {
     "url": "https://www.f2mland.top/series/gangland-undercover/",
@@ -627439,7 +627446,9 @@
       }
     ],
     "error": null,
-    "imdb": "tt7375404"
+    "imdb": "tt7375404",
+    "hsub": true,
+    "title_fa": "شوخی کردن"
   },
   {
     "url": "https://www.f2mland.top/series/kidnap-game/",
@@ -656062,7 +656071,10 @@
       }
     ],
     "error": null,
-    "imdb": "tt5232792"
+    "imdb": "tt5232792",
+    "dub": true,
+    "hsub": true,
+    "title_fa": "گمشده در فضا"
   },
   {
     "url": "https://www.f2mland.top/series/lost-korean/",
@@ -916547,7 +916559,10 @@
         "quality": ""
       }
     ],
-    "error": null
+    "error": null,
+    "hsub": true,
+    "imdb": "tt7809420",
+    "title_fa": "همون کیسه سیاه کثیف"
   },
   {
     "url": "https://www.f2mland.top/series/that-night/",
@@ -1009910,7 +1009925,11 @@
         "quality": ""
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "hsub": true,
+    "imdb": "tt7660970",
+    "title_fa": "آب های شمال"
   },
   {
     "url": "https://www.f2mland.top/series/the-nowhere-man/",
@@ -1125358,7 +1125377,11 @@
         "quality": ""
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "hsub": true,
+    "imdb": "tt7049682",
+    "title_fa": "نگهبانان واچمن"
   },
   {
     "url": "https://www.f2mland.top/series/wayne/",

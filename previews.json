@@ -178,5 +178,14 @@
   "movie:1554948": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1678231623&id=554765418&l=en-US&aec=HD",
   "movie:1195746": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1703279630&id=614130690&l=en-US&aec=HD",
   "movie:1421377": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1835818057&id=1173410511&l=en-US&aec=HD",
-  "movie:1165483": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1737429636&id=877662926&l=en-US&aec=HD"
+  "movie:1165483": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1737429636&id=877662926&l=en-US&aec=HD",
+  "movie:33": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=273937379&id=67496865&l=en-US&aec=HD",
+  "movie:1329016": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=6802507831&id=1473036383&l=en-US&aec=HD",
+  "movie:1101412": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=6805950597&id=1479173945&l=en-US&aec=HD",
+  "tv:319800": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription/playlist.m3u8?cc=US&svcId=tvs.vds.1000370&a=6814659304&isExternal=true&brandId=tvs.sbd.1000230&id=1503222260&l=en-US&aec=HD",
+  "movie:1480574": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=6798307877&id=1465656979&l=en-US&aec=HD",
+  "movie:1299329": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=6839310480&id=1569734607&l=en-US&aec=HD",
+  "movie:1335705": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1845935704&id=1196107245&l=en-US&aec=HD",
+  "movie:1294438": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1774770684&id=924018971&l=en-US&aec=HD",
+  "movie:1052537": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=US&a=1771496969&id=916712307&l=en-US&aec=HD"
 }
