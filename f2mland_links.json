@@ -29610,7 +29610,8 @@
         "quality": "Web-dl 480p"
       }
     ],
-    "error": null
+    "error": null,
+    "imdb": "tt18224610"
   },
   {
     "url": "https://www.f2mland.top/13017/emily-the-criminal-2022/",
@@ -52408,7 +52409,10 @@
         "quality": "Web-dl 480p"
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "hsub": true,
+    "imdb": "tt21291992"
   },
   {
     "url": "https://www.f2mland.top/14711/soulcatcher-2023/",
@@ -263202,7 +263206,8 @@
     "error": null,
     "imdb": "tt21357150",
     "title_fa": "انتقام‌ جویان: روز نابودی اونجرز دومزدی",
-    "hsub": true
+    "hsub": true,
+    "dub": true
   },
   {
     "url": "https://www.f2mland.top/80233/rip-tide-2017/",
@@ -273306,7 +273311,10 @@
         "quality": "صوت دوبله فارسی"
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "imdb": "tt29959401",
+    "title_fa": "به وقت مالیوود"
   },
   {
     "url": "https://www.f2mland.top/82650/pongala-2025/",
@@ -300060,7 +300068,8 @@
     "error": null,
     "imdb": "tt38686316",
     "dub": true,
-    "title_fa": "سرباز شبح"
+    "title_fa": "سرباز شبح",
+    "hsub": true
   },
   {
     "url": "https://www.f2mland.top/9035/the-driver-1978/",
@@ -305758,7 +305767,8 @@
     "error": null,
     "dub": true,
     "imdb": "tt40699703",
-    "title_fa": "مرده حسابش کن 2"
+    "title_fa": "مرده حسابش کن 2",
+    "hsub": true
   },
   {
     "url": "https://www.f2mland.top/9208/the-squid-and-the-whale-2005/",
