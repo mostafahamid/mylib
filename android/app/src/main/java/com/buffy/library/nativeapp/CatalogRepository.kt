@@ -5,48 +5,9 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import java.io.InputStream
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
-import retrofit2.Retrofit
-import retrofit2.http.GET
-import retrofit2.http.Query
-import retrofit2.http.POST
-import retrofit2.http.Body
-import okhttp3.RequestBody
-import retrofit2.http.Streaming
-import retrofit2.http.Path
-
-interface CatalogApi {
-    @Streaming
-    @GET("data-index.js")
-    suspend fun index(): ResponseBody
-
-    @Streaming
-    @GET("shards-{number}.js")
-    suspend fun shard(@Path("number") number: Int): ResponseBody
-
-    @Streaming
-    @GET("announcement.json")
-    suspend fun announcement(): ResponseBody
-
-    @GET("api/preview")
-    suspend fun preview(@Query("id") id: String): ResponseBody
-
-    @POST("api/size")
-    suspend fun size(@Body request: RequestBody): ResponseBody
-
-    companion object {
-        fun create(baseUrl: String = "https://mylib-site.pages.dev/"): CatalogApi =
-            Retrofit.Builder()
-                .baseUrl(baseUrl)
-                .client(OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build())
-                .build()
-                .create(CatalogApi::class.java)
-    }
-}
 
 data class Title(
     val index: Int,
@@ -118,12 +79,13 @@ class CatalogRepository(
 
     suspend fun details(title: Title, bundled: Boolean): Details = withContext(Dispatchers.IO) {
         // Never mix indexes and shard offsets from different sources.
-        val script = if (bundled) {
-            asset("shards-${title.shard}.js").bufferedReader().use { it.readText() }
+        if (bundled) {
+            asset("shards-${title.shard}.js").bufferedReader().use { parseDetails(it.readText(), title) }
         } else {
-            api.shard(title.shard).use { it.readScript() }
+            api.request(timeoutMs = 90_000) {
+                shard(title.shard).use { parseDetails(it.readScript(), title) }
+            }
         }
-        parseDetails(script, title)
     }
 
     private fun ResponseBody.readScript(): String {
@@ -131,8 +93,8 @@ class CatalogRepository(
         return string()
     }
 
-    suspend fun refresh(): Catalog = withContext(Dispatchers.IO) {
-        api.index().use { body ->
+    suspend fun refresh(): Catalog = api.request(timeoutMs = 90_000) {
+        index().use { body ->
             // Cap the decoded body even for chunked or compressed responses.
             parseIndex(body.readScript())
         }

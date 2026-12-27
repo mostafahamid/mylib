@@ -171,7 +171,13 @@ class VideoPlayerActivity : ComponentActivity() {
                 setTextColor(Color.WHITE)
                 textSize = 16f
             })
-            addView(button(getString(R.string.retry)) { load(resumeAt(), true) })
+            addView(button(getString(R.string.retry)) {
+                if (trailer) {
+                    attempted.clear()
+                    selected = 0
+                }
+                load(resumeAt(), true)
+            })
             if (urls.size > 1) addView(button("نسخهٔ دیگر") { selectTrack(C.TRACK_TYPE_VIDEO, "نسخهٔ دیگر") })
         }
         root.addView(errorPanel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))

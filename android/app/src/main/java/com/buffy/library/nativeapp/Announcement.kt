@@ -49,7 +49,7 @@ internal fun parseAnnouncement(json: String): Announcement? = try {
 }
 
 internal suspend fun fetchAnnouncement(api: CatalogApi): Announcement? = try {
-    api.announcement().use { parseAnnouncement(it.string()) }
+    api.request { announcement().use { requireNotNull(parseAnnouncement(it.string())) } }
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {

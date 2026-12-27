@@ -5,11 +5,9 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,12 +38,18 @@ internal fun sourceTeaser(title: Title): String? {
             .equals("SelfCustody", true) -> 2
         else -> return null
     }
-    return "https://mylib-site.pages.dev/api/teaser?id=$slot"
+    return "${siteOrigins.first()}/api/teaser?id=$slot"
+}
+
+internal fun previewSources(url: String): List<Source> {
+    val teaser = siteOrigins.firstOrNull { url.startsWith("$it/api/teaser?") }
+        ?: return listOf(Source(url, "تیزر"))
+    return siteOrigins.map { Source(it + url.removePrefix(teaser), "تیزر") }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun playPreview(context: Context, name: String, url: String) {
-    val episode = Episode("تیزر", listOf(Source(url, "تیزر")))
+    val episode = Episode("تیزر", previewSources(url))
     context.startActivity(VideoPlayerActivity.intent(context, name, episode, 0).putExtra("trailer", true))
 }
 
@@ -78,9 +82,11 @@ internal class TitleMedia(private val api: CatalogApi) {
     private val sizes = mutableMapOf<String, Long>()
     private val gson = Gson()
 
-    suspend fun preview(id: String): String? = api.preview(id).use { body ->
-        val src = JsonParser.parseString(body.string()).asJsonObject["src"]
-        previewUrl(src?.takeIf { it.isJsonPrimitive }?.asString)
+    suspend fun preview(id: String): String? = api.request {
+        this.preview(id).use { body ->
+            val src = requireNotNull(JsonParser.parseString(body.string()).asJsonObject["src"])
+            previewUrl(src.takeIf { it.isJsonPrimitive }?.asString)
+        }
     }
 
     suspend fun bytes(title: Title, source: Source): Long? =
@@ -95,15 +101,12 @@ internal class TitleMedia(private val api: CatalogApi) {
         var serverFailed = false
         val remote = try {
             val request = payload.toByteArray().toRequestBody("application/json".toMediaType())
-            withTimeout(8_000) {
-                api.size(request).use { body ->
-                    JsonParser.parseString(body.string()).asJsonObject["bytes"]
-                        ?.takeIf { it.isJsonPrimitive }?.asLong?.takeIf { it > 0 }
+            api.request(timeoutMs = 8_000) {
+                size(request).use { body ->
+                    requireNotNull(JsonParser.parseString(body.string()).asJsonObject["bytes"])
+                        .takeIf { it.isJsonPrimitive }?.asLong?.takeIf { it > 0 }
                 }
             }
-        } catch (_: TimeoutCancellationException) {
-            serverFailed = true
-            null
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {

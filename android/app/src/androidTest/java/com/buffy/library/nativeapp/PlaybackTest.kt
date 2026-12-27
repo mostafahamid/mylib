@@ -69,7 +69,7 @@ class PlaybackTest {
             // Exercise a small selection of independent hosts from the first catalog shard.
             val first = catalog.movies.first()
             val script = if (live) {
-                CatalogApi.create().shard(first.shard).use { it.string() }
+                CatalogApi.create().request(timeoutMs = 90_000) { shard(first.shard).use { it.string() } }
             } else {
                 context.assets.open("shards-${first.shard}.js").bufferedReader().use { it.readText() }
             }
