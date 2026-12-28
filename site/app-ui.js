@@ -37,7 +37,7 @@
   }
 
   const norm = LIB.norm;
-  const NORM = IDX.map((r) => norm(r[0]));
+  const NORM = IDX.map((r) => norm(LIB.titleSearch(r)));
 
   // ---------- cards ----------
   function card(i) {
@@ -47,9 +47,13 @@
     const dub = (r[4] & 16) ? '<span class="dub">دوبله</span>' : "";
     const rate = r[8] ? '<span class="rate">★ ' + Number(r[8]).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "";
     const img = r[7] ? '<img loading="lazy" src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "";
+    const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
+    const main = titleEn || titleFa;
+    const lines = '<span class="t-en" dir="ltr">' + esc(main) + "</span>" +
+      (titleFa && titleFa !== main ? '<span class="t-fa" dir="rtl">' + esc(titleFa) + "</span>" : "");
     b.innerHTML =
       '<div class="ph">' + img + rate + dub + "</div>" +
-      '<div class="t">' + esc(r[0]) + "</div>" +
+      '<div class="t">' + lines + "</div>" +
       '<div class="s">' + (TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</div>";
     return b;
   }
@@ -313,7 +317,9 @@
 
     body.innerHTML =
       '<div class="dt-top"><div class="dt-poster">' + (r[7] ? '<img src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "") + "</div>" +
-      '<div class="dt-titles"><h1>' + esc(r[0]) + "</h1><p id=" + '"dtSub"' + ">" + esc(TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</p>" +
+      '<div class="dt-titles"><h1><span class="t-en" dir="ltr">' + esc(LIB.titleEn(r) || LIB.titleFa(r)) + "</span>" +
+      (LIB.titleEn(r) && LIB.titleFa(r) && LIB.titleFa(r) !== LIB.titleEn(r) ? '<span class="t-fa" dir="rtl">' + esc(LIB.titleFa(r)) + "</span>" : "") +
+      "</h1><p id=" + '"dtSub"' + ">" + esc(TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</p>" +
       '<div class="dt-genres" id="dtG"></div></div></div>' +
       '<div class="dt-acts" id="dtActs"><button type="button" class="btn-main" id="trailer" disabled>▶ پخش تیزر</button></div>' +
       '<p class="dt-ov" id="dtOv" hidden></p>' +

@@ -171,8 +171,14 @@ private fun PosterCard(title: Title, home: HomeViewModel, modifier: Modifier = M
                 modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(20.dp)
             )
         }
-        Text(title.name, Modifier.padding(start = 10.dp, end = 10.dp, top = 9.dp), minLines = 2, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, lineHeight = 21.sp)
+        val english = title.englishTitle
+        val persian = title.persianTitle.takeIf { it.isNotBlank() && it != english }.orEmpty()
+        Text(english, Modifier.padding(start = 10.dp, end = 10.dp, top = 9.dp), maxLines = 2,
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, lineHeight = 20.sp)
+        if (persian.isNotBlank()) Text(persian,
+            Modifier.padding(start = 10.dp, end = 10.dp, top = 2.dp), maxLines = 2,
+            overflow = TextOverflow.Ellipsis, color = Color(0xFFE4DEEF),
+            style = MaterialTheme.typography.bodySmall, lineHeight = 18.sp)
         Text(listOfNotNull(title.kind, title.year.takeIf { it > 0 }).joinToString("  •  "),
             color = Muted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodySmall)

@@ -55,7 +55,7 @@
     root.setAttribute("aria-roledescription","اسلایدشو");
     root.innerHTML = '<div class="scene-art"></div><div class="scene-content">' +
       '<div class="scene-copy"><div class="scene-tag"><i></i>انتخاب مای‌لیپ</div>' +
-      '<h2 dir="auto"></h2><div class="scene-original" dir="ltr"></div>' +
+      '<h2 dir="auto"></h2><div class="scene-original" dir="rtl"></div>' +
       '<div class="scene-meta"></div><p></p></div><div class="scene-actions"></div>' +
       '<div class="scene-nav"><div class="scene-dots"></div></div></div>';
     const get = selector => root.querySelector(selector);
@@ -102,8 +102,13 @@
       const item = active(), row = rows[item.i];
       const bg = art(item,true);
       get(".scene-art").replaceChildren(bg);
-      get("h2").textContent = item.fa;
-      get(".scene-original").textContent = item.en !== item.fa ? item.en : "";
+      const heroEn = item.en || item.fa;
+      const heroFa = item.fa && item.fa !== heroEn ? item.fa : "";
+      const heroTitle = get("h2");
+      heroTitle.textContent = heroEn;
+      heroTitle.dir = /[A-Za-z]/.test(heroEn) ? "ltr" : "rtl";
+      get(".scene-original").textContent = heroFa;
+      get(".scene-original").hidden = !heroFa;
       const meta = get(".scene-meta");
       meta.replaceChildren();
       const parts = [row[8] && "★ " + LIB.fa(row[8],1), LIB.TYPES[row[2]],

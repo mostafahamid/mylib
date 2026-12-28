@@ -495,7 +495,65 @@ fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
 
 // Card title: add the source Persian name when the page title is Latin only.
 const HAS_FA = /[\u0600-\u06FF]/;
+const HAS_LATIN = /\p{Script=Latin}/u;
 const displayTitle = (r) => r.display || (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
+
+// Keep the English and Persian names apart so the UI can show them on two lines.
+function latinTitle(text) {
+  const s = String(text || "");
+  if (!HAS_LATIN.test(s)) return "";
+  const chunks = s.match(/[\p{Script=Latin}\p{N}\p{No}\p{P}\p{Zs}]+/gu) || [];
+  let best = "";
+  for (let c of chunks) {
+    if (!HAS_LATIN.test(c)) continue;
+    c = c.replace(/\s+/g, " ")
+      .replace(/^[\s\-–—:.,;!?()\[\]{}"']+|[\s\-–—:.,;!?()\[\]{}"']+$/g, "")
+      .replace(/^[^\p{Script=Latin}]+/u, "")
+      .replace(/^(?:(?:19|20)\d{2}|\d{1,2})\s+(?=\p{Script=Latin})/u, "")
+      .replace(/\s+(?:19|20)\d{2}\s*$/, "")
+      .trim();
+    if (c.length > best.length) best = c;
+  }
+  return best;
+}
+function persianTitle(text) {
+  const s = String(text || "");
+  if (!HAS_FA.test(s)) return "";
+  const chunks = s.match(/[\u0600-\u06FF][\u0600-\u06FF\u200c\u200e\u200f0-9۰-۹\s:،؛.!؟\-–—()]*/g) || [];
+  let best = "";
+  for (let c of chunks) {
+    c = c.replace(/\s+/g, " ").trim();
+    if (c.length > best.length) best = c;
+  }
+  best = best.replace(/^[\s\-–—:.,؛،]+|[\s\-–—:.,؛،]+$/g, "").trim();
+  for (let i = 0; i < 4; i++) {
+    const next = best.replace(/^(?:دوبله\s+فارسی|فیلم|سریال|انیمیشن|انیمه|کالکشن|دانلود)\s+/, "").trim();
+    if (next === best) break;
+    best = next;
+  }
+  return best;
+}
+function titleEn(r) {
+  const tm = r.tm || {};
+  for (const c of [tm.on, r.display, r.t, tm.n]) {
+    if (!c || !HAS_LATIN.test(c)) continue;
+    const clean = c === tm.on || c === tm.n ? String(c).trim() : latinTitle(c);
+    if (clean) return clean;
+  }
+  const fallback = String(tm.on || r.display || r.t || "").trim();
+  return HAS_FA.test(fallback) ? "" : fallback;
+}
+function titleFa(r) {
+  if (r.display && HAS_FA.test(r.display)) return String(r.display).trim();
+  if (r.tm?.n && HAS_FA.test(r.tm.n)) return String(r.tm.n).trim();
+  if (r.tfa && HAS_FA.test(r.tfa)) return String(r.tfa).trim();
+  if (r.t && HAS_FA.test(r.t)) return persianTitle(r.t);
+  return "";
+}
+for (const r of rows) {
+  r._en = titleEn(r);
+  r._fa = titleFa(r);
+}
 
 const index = [];
 let totalLinks = 0;
@@ -568,6 +626,8 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       r.id,
       r.updated,
       r.episodes,
+      r._en,
+      r._fa,
     ]);
   }
   shardNo++;
@@ -596,8 +656,10 @@ const spotlights = {
 const byId = new Map(rows.map(row => [row.id,row]));
 function homeItem(row) {
   const tm = row.tm || {};
+  const fa = row._fa || row._en || tm.n || row.t;
+  const en = row._en || tm.on || "";
   return {
-    i:row._idx, fa:row.display || tm.n || row.t, en:tm.on || "",
+    i:row._idx, fa, en: en !== fa ? en : "",
     b:tm.b, g:(tm.g || []).map(g => GENRE_FA[g] || g),
     ov:row.summary || details[row.id]?.overview || tm.ov || "",
     preview:row.preview || ""
@@ -618,9 +680,9 @@ for (const row of pool) {
   if (featuredSeries.length === 5) break;
 }
 const picks = new Set(featuredSeries.map(item => item.i));
-const clips = ready.filter(row => !picks.has(row._idx) && /[آ-ی]/.test(row.tm.n))
+const clips = ready.filter(row => !picks.has(row._idx) && /[آ-ی]/.test(row._fa || row.tm.n || ""))
   .sort((a,b) => (b.tm.r || 0) - (a.tm.r || 0)).slice(0,14)
-  .map(row => ({i:row._idx,fa:row.tm.n,b:row.tm.b,preview:row.preview}));
+  .map(row => ({i:row._idx,fa:row._fa || row.tm.n || row.t,b:row.tm.b,preview:row.preview}));
 const meta = {
   titles: index.length,
   release: edits.release || null,

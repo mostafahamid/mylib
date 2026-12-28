@@ -189,8 +189,22 @@
       return;
     }
     const r = IDX[index];
-    document.title = "قسمت‌های " + r[0] + " | کتابخانهٔ من";
-    titleEl.textContent = r[0];
+    const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
+    const titleMain = titleEn || titleFa;
+    document.title = "قسمت‌های " + [titleMain, titleFa && titleFa !== titleMain ? titleFa : ""].filter(Boolean).join(" | ") + " | کتابخانهٔ من";
+    titleEl.textContent = "";
+    const te = document.createElement("span");
+    te.className = "title-en";
+    te.dir = /[A-Za-z]/.test(titleMain) ? "ltr" : "rtl";
+    te.textContent = titleMain;
+    titleEl.appendChild(te);
+    if (titleFa && titleFa !== titleMain) {
+      const tf = document.createElement("span");
+      tf.className = "title-fa";
+      tf.dir = "rtl";
+      tf.textContent = titleFa;
+      titleEl.appendChild(tf);
+    }
     backL.href = "details.html?i=" + index;
     detailsL.href = "details.html?i=" + index;
 

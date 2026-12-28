@@ -183,9 +183,13 @@ private fun Header(title: Title, details: Details?, home: HomeViewModel) {
                 Artwork(title.posterUrl, Modifier.matchParentSize())
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(title.name, style = MaterialTheme.typography.titleLarge)
-                if (details != null && details.originalName.isNotBlank() &&
-                    !title.name.contains(details.originalName, ignoreCase = true)) {
+                val english = title.englishTitle
+                val persian = title.persianTitle.takeIf { it.isNotBlank() && it != english }.orEmpty()
+                Text(english, style = MaterialTheme.typography.titleLarge)
+                if (persian.isNotBlank()) {
+                    Text(persian, color = Color(0xFFE4DEEF), style = MaterialTheme.typography.titleMedium)
+                } else if (details != null && details.originalName.isNotBlank() &&
+                    !english.contains(details.originalName, ignoreCase = true)) {
                     Text(details.originalName, color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

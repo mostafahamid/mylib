@@ -28,7 +28,7 @@
 
   const NORM = new Array(IDX.length);
   for (let i = 0; i < IDX.length; i++) {
-    NORM[i] = norm(IDX[i][0]) + (IDX[i][1] ? " " + IDX[i][1] : "");
+    NORM[i] = norm(LIB.titleSearch(IDX[i])) + (IDX[i][1] ? " " + IDX[i][1] : "");
   }
 
   const state = { q: "", type: -1, qf: 0, cat: -1, page: 1 };
@@ -232,7 +232,9 @@
     el.className = "card";
     el.type = "button";
     el.dataset.i = String(i);
-    el.setAttribute("aria-label", "مشاهدهٔ جزئیات " + r[0]);
+    const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
+    const titleMain = titleEn || titleFa;
+    el.setAttribute("aria-label", "مشاهدهٔ جزئیات " + [titleMain, titleFa !== titleMain ? titleFa : ""].filter(Boolean).join(" / "));
 
     const poster = posterNode(r[7], r[2], "poster");
     const badge = document.createElement("span");
@@ -254,7 +256,18 @@
 
     const head = document.createElement("div");
     head.className = "ttl";
-    head.textContent = r[0];
+    const headEn = document.createElement("span");
+    headEn.className = "ttl-en";
+    headEn.dir = /[A-Za-z]/.test(titleMain) ? "ltr" : "rtl";
+    headEn.textContent = titleMain;
+    head.appendChild(headEn);
+    if (titleFa && titleFa !== titleMain) {
+      const headFa = document.createElement("span");
+      headFa.className = "ttl-fa";
+      headFa.dir = "rtl";
+      headFa.textContent = titleFa;
+      head.appendChild(headFa);
+    }
     body.appendChild(head);
 
     const row = document.createElement("div");
@@ -1347,8 +1360,22 @@
     if (!DETAIL_MODE) document.body.classList.add("lock");
     stopPlayer();
     queues = [];
-    dTitle.textContent = r[0];
-    document.title = r[0] + " | MyLip";
+    const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
+    const titleMain = titleEn || titleFa;
+    dTitle.textContent = "";
+    const dEn = document.createElement("span");
+    dEn.className = "title-en";
+    dEn.dir = /[A-Za-z]/.test(titleMain) ? "ltr" : "rtl";
+    dEn.textContent = titleMain;
+    dTitle.appendChild(dEn);
+    if (titleFa && titleFa !== titleMain) {
+      const dFa = document.createElement("span");
+      dFa.className = "title-fa";
+      dFa.dir = "rtl";
+      dFa.textContent = titleFa;
+      dTitle.appendChild(dFa);
+    }
+    document.title = [titleMain, titleFa && titleFa !== titleMain ? titleFa : "", "MyLip"].filter(Boolean).join(" | ");
     dSub.textContent = [TYPES[r[2]], r[1] ? fa(r[1]) : "", fa(r[5]) + " نسخه"].filter(Boolean).join(" · ");
     dLinks.innerHTML = '<div class="ld">در حال بارگذاری…</div>';
     dPoster.textContent = "";

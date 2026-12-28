@@ -98,11 +98,13 @@ internal fun Spotlight(catalog: Catalog, home: HomeViewModel) {
                     Box(Modifier.size(26.dp, 2.dp).background(Lilac))
                     Text("انتخاب مای‌لیپ", style = MaterialTheme.typography.labelLarge, color = Lilac)
                 }
-                Text(feature.displayName, style = MaterialTheme.typography.headlineSmall, fontSize = 32.sp,
+                val heroEn = feature.original.ifBlank { feature.displayName }
+                val heroFa = feature.displayName.takeIf { it != heroEn }.orEmpty()
+                Text(heroEn, style = MaterialTheme.typography.headlineSmall, fontSize = 32.sp,
                     lineHeight = 44.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (feature.original.isNotBlank() && feature.original != feature.displayName) {
-                    Text(feature.original, color = Muted, style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (heroFa.isNotBlank()) {
+                    Text(heroFa, color = Color(0xFFE4DEEF), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 7.dp)) {
                     Rating(title.rating)

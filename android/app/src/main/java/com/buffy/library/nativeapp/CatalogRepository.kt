@@ -24,7 +24,11 @@ data class Title(
     val id: String,
     val updated: Long,
     val episodes: Int,
+    val englishName: String = "",
+    val persianName: String = "",
 ) {
+    val englishTitle get() = englishName.ifBlank { persianName.ifBlank { name } }
+    val persianTitle get() = persianName.ifBlank { if (englishName.isNotBlank()) "" else name }
     val libraryKey: String get() = "$series/$year/$name"
     val kind get() = listOf("فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر").getOrElse(type) { "سایر" }
     val quality get() = when {
@@ -34,7 +38,7 @@ data class Title(
         flags and 8 != 0 -> "480p"
         else -> ""
     }
-    val searchKey = normalize("$name $year")
+    val searchKey = normalize("$name $englishName $persianName $year")
     fun matches(bit: Int) = bit < 0 || (categories and (1L shl bit)) != 0L
 }
 
@@ -131,6 +135,8 @@ internal fun parseIndex(script: String): Catalog {
             val id = if (rows.hasNext()) rows.nextString() else ""
             val updated = if (rows.hasNext()) rows.nextLong() else 0L
             val episodes = if (rows.hasNext()) rows.nextInt() else 0
+            val english = if (rows.hasNext()) rows.nextString() else ""
+            val persian = if (rows.hasNext()) rows.nextString() else ""
             while (rows.hasNext()) rows.skipValue()
             rows.endArray()
 
@@ -142,7 +148,8 @@ internal fun parseIndex(script: String): Catalog {
                 else -> extras
             }
             section.add(Title(index, shard, name, year, imageUrl(poster), rating,
-                type == 1, genres or (special shl 27), type, flags, countries, id, updated, episodes))
+                type == 1, genres or (special shl 27), type, flags, countries, id, updated, episodes,
+                english, persian))
         }
         rows.endArray()
         require(rows.peek() == JsonToken.END_DOCUMENT)

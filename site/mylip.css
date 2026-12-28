@@ -72,7 +72,13 @@ button:focus-visible, a:focus-visible, select:focus-visible {outline:2px solid #
 .badges,.card .rate {position:absolute;border:0;padding:4px 8px;line-height:1.4;border-radius:8px;background:#090710d9;backdrop-filter:blur(10px);font-size:11px;z-index:2}
 .badges {bottom:8px;right:8px;color:#fff;font-weight:600;white-space:nowrap}
 .card .rate {top:8px;left:8px;right:auto;direction:ltr;color:#ffdc91}
-.card .ttl {font-size:14px;line-height:1.8;text-align:right;direction:rtl}
+.card .ttl {font-size:14px;line-height:1.8;text-align:right;direction:rtl;display:flex;flex-direction:column;gap:1px}
+.card .ttl-en {direction:ltr;text-align:right;font-weight:700;unicode-bidi:isolate}
+.card .ttl-fa {direction:rtl;text-align:right;color:var(--muted);font-size:12px;font-weight:500}
+.detail-info h1 .title-en {display:block;direction:ltr;text-align:right;unicode-bidi:isolate}
+.detail-info h1 .title-fa {display:block;direction:rtl;text-align:right;font-size:.62em;line-height:1.5;color:#e4deef;margin-top:5px}
+#epsTitle .title-en {display:block;direction:ltr;text-align:right;unicode-bidi:isolate}
+#epsTitle .title-fa {display:block;direction:rtl;text-align:right;font-size:.62em;color:var(--muted);margin-top:4px;font-weight:600}
 .card .row {gap:6px}
 .card .row .tag {display:none}
 .card .row .tag:first-child {display:inline;color:#c7badc;background:none;padding:0}
@@ -139,6 +145,7 @@ body.watch-mode #player.locked .pui {display:none!important}
   .rail-heading h2 {font-size:17px}
   .rail-track {gap:10px}
   .card .ttl {font-size:12px}
+  .card .ttl-fa {font-size:11px}
   .catalog-shell {padding:15px 10px}
   .catalog-head h2 {font-size:18px}
   .chips {flex-wrap:nowrap;overflow-x:auto;max-width:100%}

@@ -11,6 +11,11 @@
 
   LIB.esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+  // Index rows carry separate English (15) and Persian (16) names.
+  LIB.titleEn = (r) => (r && (r[15] || (r.length > 16 ? "" : r[0]))) || "";
+  LIB.titleFa = (r) => (r && (r[16] || (r[15] ? "" : r[0]))) || "";
+  LIB.titleSearch = (r) => [r[0], r[15], r[16]].filter(Boolean).join(" ");
+
   LIB.POSTER = "https://wsrv.nl/?url=image.tmdb.org/t/p/w342";
   LIB.POSTER_DIRECT = "https://image.tmdb.org/t/p/w342";
   LIB.BACKDROP = "https://wsrv.nl/?url=image.tmdb.org/t/p/w1280";
