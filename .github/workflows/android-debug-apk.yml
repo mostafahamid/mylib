@@ -1,0 +1,51 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches: [native-android-bootstrap]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle the current MyLip catalog from main
+        run: |
+          git fetch --depth=1 origin main
+          git restore --source FETCH_HEAD -- site/data-index.js 'site/shards-*.js'
+          grep -q '^window.LIB_CLIPS=' site/data-index.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug testDebugUnitTest
+      - name: Verify APK signature
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk mylip.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs mylip.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging mylip.apk | grep -E "^(package:|application-label:)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mylip-Android-APK
+          path: mylip.apk
+          if-no-files-found: error
+      - name: Enable hardware acceleration for Android tests
+        run: sudo chown "$USER" /dev/kvm
+      - name: Verify Android downloads and live playback
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          script: bash android/verify-playback.sh
