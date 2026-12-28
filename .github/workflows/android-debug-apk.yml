@@ -2,7 +2,7 @@ name: Android Debug APK
 
 on:
   push:
-    branches: [native-android-bootstrap]
+    branches: [main, native-android-bootstrap]
   workflow_dispatch:
 
 permissions:

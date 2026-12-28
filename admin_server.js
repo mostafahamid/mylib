@@ -22,7 +22,7 @@ const ZDATA = path.join(ROOT, "zardfilm_links.json");
 const MANUAL = path.join(ROOT, "posters_manual.json");
 const POSTERS = path.join(ROOT, "posters.json");
 const IMG_DIR = path.join(ROOT, "site", "img");
-const SITE_ORIGIN = "https://mylib-site.pages.dev";
+const SITE_ORIGIN = "https://app.khouzkhabar.cv";
 const ANNOUNCEMENT_FILE = path.join(ROOT, "site", "announcement.json");
 const PAGE_SIZE = 24;
 

@@ -35,7 +35,7 @@ TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun e
 
 echo "== rebuild site =="
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
-  curl -fsS --max-time 25 --max-filesize 12000000 https://mylib-site.pages.dev/data-index.js -o .tmp-previous.download &&
+  curl -fsS --max-time 25 --max-filesize 12000000 https://app.khouzkhabar.cv/data-index.js -o .tmp-previous.download &&
     grep -q '^window.LIB_INDEX=' .tmp-previous.download &&
     mv .tmp-previous.download .tmp-previous.js || echo "No previous live index, using bundled data"
 fi
