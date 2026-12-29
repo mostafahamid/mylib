@@ -2,16 +2,25 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MyLip">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>پخش — MyLip</title>
 <link rel="stylesheet" href="styles.css?v=200">
 <link rel="stylesheet" href="mylip.css?v=201">
+<link rel="stylesheet" href="ios.css?v=1">
 </head>
 <body class="watch-mode">
 <div class="player on" id="player">
   <div class="scr" id="pscr">
     <div class="gdim" id="gdim"></div>
+    <button class="tap-play" id="tapPlay" hidden aria-label="پخش ویدئو">پخش</button>
     <div class="hud" id="hud"><b id="hudIcon"></b><span id="hudText"></span></div>
   </div>
   <button class="pchip overlay" id="unlock" hidden>باز کردن قفل</button>
@@ -74,6 +83,6 @@
 
 <script src="data-index.js"></script>
 <script src="lib.js?v=207"></script>
-<script src="watch.js?v=200"></script>
+<script src="watch.js?v=201"></script>
 </body>
 </html>

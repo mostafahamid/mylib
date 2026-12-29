@@ -1,6 +1,15 @@
 (() => {
   "use strict";
 
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const IS_APPLE_WEBKIT = IS_IOS || (/AppleWebKit/.test(navigator.userAgent) &&
+    !/Chrome|Chromium|Edg|Android|OPR/i.test(navigator.userAgent));
+  if (IS_IOS) {
+    document.documentElement.classList.add("ios");
+    if (document.body) document.body.classList.add("ios");
+  }
+
   const params = new URLSearchParams(location.search);
   const rawVideoUrl = params.get("u") || "";
   let videoUrl = rawVideoUrl && safeHttpUrl(rawVideoUrl);
@@ -24,6 +33,7 @@
   let moviLoadPromise = null;
   let loadGeneration = 0;
   let selectedMoviSubtitle = "off";
+  let HLS = null;
 
   function safeHttpUrl(value) {
     try {
@@ -44,7 +54,9 @@
 
   function needsMovi(url) {
     const ext = fileExtension(url);
-    return ["mkv", "avi", "ts", "m3u8", "mpd", "flv", "wmv"].includes(ext) ||
+    // HLS plays in the native video element on iPhone/Safari and with hls.js elsewhere.
+    if (ext === "m3u8") return false;
+    return ["mkv", "avi", "ts", "mpd", "flv", "wmv"].includes(ext) ||
       (subtitleUrl && fileExtension(subtitleUrl) === "srt");
   }
 
@@ -99,12 +111,39 @@
     if (!m) return;
     try {
       if (mPaused() || m.ended) {
+        showTapPlay(false);
         const p = m.play();
-        if (p && typeof p.catch === "function") p.catch((e) => showPlaybackError(e, !!MP));
+        if (p && typeof p.catch === "function") p.catch(onPlayRejected);
       } else {
         m.pause();
       }
-    } catch (e) { showPlaybackError(e, !!MP); }
+    } catch (e) { onPlayRejected(e); }
+  }
+
+  // iPhone blocks unmuted autoplay until a tap. Show one large play button
+  // instead of an error with extra buttons.
+  function showTapPlay(show) {
+    const button = $("#tapPlay");
+    if (button) button.hidden = !show;
+  }
+
+  function onPlayRejected(error) {
+    if (!error || error.name === "AbortError") return;
+    if (error.name === "NotAllowedError" || /gesture|not allowed|interact/i.test(String(error.message || ""))) {
+      showTapPlay(true);
+      return;
+    }
+    showMsg("پخش ویدئو شروع نشد. " + errorText(error), { retry: true, external: !IS_IOS });
+    setPlayIcon("paused");
+  }
+
+  function startPlayback(element) {
+    if (!element || element !== media()) return;
+    applyResume(element);
+    let result;
+    try { result = element.play(); }
+    catch (error) { onPlayRejected(error); return; }
+    if (result && typeof result.catch === "function") result.catch(onPlayRejected);
   }
 
   // start a video at the saved position, at most once
@@ -219,7 +258,7 @@
     if (!box || !text) return;
     text.textContent = String(message || "");
     if (retry) retry.hidden = !opts.retry;
-    if (external) external.hidden = !opts.external;
+    if (external) external.hidden = !opts.external || IS_IOS;
     box.hidden = false;
     box.classList.add("on");
   }
@@ -332,8 +371,8 @@
     on("timeupdate", tickT);
     on("seeking", tickT);
     on("seeked", tickT);
-    on("playing", () => { hideMsg(); setPlayIcon("playing"); wakeUI(); });
-    on("play", () => { cancelNext(); setPlayIcon("playing"); });
+    on("playing", () => { hideMsg(); showTapPlay(false); setPlayIcon("playing"); wakeUI(); });
+    on("play", () => { cancelNext(); showTapPlay(false); setPlayIcon("playing"); });
     on("pause", () => { setPlayIcon("paused"); wakeUI(); });
     on("ended", () => { finished(); setPlayIcon("ended"); tickT(); wakeUI(); });
     on("volumechange", syncVolUI);
@@ -361,6 +400,8 @@
 
   function closeOldVideo() {
     loadGeneration++;
+    showTapPlay(false);
+    if (HLS) { try { HLS.destroy(); } catch (_) {} HLS = null; }
     const scr = $("#pscr");
     if (!scr) return;
     const old = scr.querySelector("video, movi-player");
@@ -427,7 +468,9 @@
     element.setAttribute("playsinline", "");
     element.setAttribute("themecolor", "#ffb020");
     element.setAttribute("persist", "volume speed subtitlelang audiolang");
-    if (software) element.setAttribute("sw", "");
+    if (software || (IS_IOS && !("VideoDecoder" in window && "AudioDecoder" in window))) {
+      element.setAttribute("sw", "");
+    }
     element.style.display = "block";
     element.style.width = "100%";
     element.style.height = "100%";
@@ -456,13 +499,7 @@
 
       const tryPlay = () => {
         if (generation !== loadGeneration || !element.isConnected) return;
-        applyResume(element);
-        try {
-          const result = element.play();
-          if (result && typeof result.catch === "function") {
-            result.catch((error) => showMsg("برای شروع پخش، دکمهٔ پخش را لمس کنید. " + errorText(error), { external: true }));
-          }
-        } catch (error) { showPlaybackError(error, true); }
+        startPlayback(element);
       };
       element.addEventListener("canplay", tryPlay, { once: true });
       // Some mobile WebViews dispatch canplay before the listener is attached to a very fast source.
@@ -474,6 +511,19 @@
     }
   }
 
+  let hlsLibrary = null;
+  function loadHlsJs() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!hlsLibrary) hlsLibrary = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "hls-1.6.15.min.js";
+      script.onload = () => window.Hls ? resolve(window.Hls) : reject(new Error("HLS unavailable"));
+      script.onerror = () => { hlsLibrary = null; reject(new Error("HLS unavailable")); };
+      document.head.append(script);
+    });
+    return hlsLibrary;
+  }
+
   function mountNativeVideo(src) {
     closeOldVideo();
     const scr = $("#pscr");
@@ -483,10 +533,12 @@
     if (ui) ui.style.display = "";
     const video = document.createElement("video");
     video.playsInline = true;
-    video.autoplay = true;
-    video.preload = "metadata";
+    video.autoplay = false;
+    video.preload = "auto";
     video.setAttribute("playsinline", "");
     video.setAttribute("webkit-playsinline", "");
+    video.setAttribute("disablepictureinpicture", "");
+    video.setAttribute("controlslist", "nodownload noplaybackrate noremoteplayback");
     video.controls = false;
 
     if (subtitleUrl && fileExtension(subtitleUrl) === "vtt") {
@@ -506,15 +558,41 @@
     applyVol(video);
     applyZoom();
     wakeUI();
-    const attemptPlay = () => {
-      applyResume(video);
-      const result = video.play();
-      if (result && typeof result.catch === "function") {
-        result.catch((error) => showMsg("پخش خودکار مسدود شد؛ برای شروع دکمهٔ پخش را لمس کنید. " + errorText(error), { retry: true, external: true }));
-      }
-    };
+    const attemptPlay = () => { if (video === PV) startPlayback(video); };
     video.addEventListener("loadeddata", attemptPlay, { once: true });
     video.addEventListener("canplay", attemptPlay, { once: true });
+
+    if (fileExtension(src) === "m3u8") {
+      const nativeHls = video.canPlayType("application/vnd.apple.mpegurl");
+      if (nativeHls && IS_APPLE_WEBKIT) {
+        video.src = src;
+        video.load();
+        return;
+      }
+      if (window.MediaSource || window.ManagedMediaSource) {
+        loadHlsJs().then((Hls) => {
+          if (video !== PV) return;
+          if (!Hls || !Hls.isSupported()) { video.src = src; video.load(); return; }
+          HLS = new Hls({ enableWorker: true });
+          HLS.on(Hls.Events.ERROR, (_, data) => {
+            if (!data || !data.fatal || video !== PV) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) HLS.startLoad();
+            else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) HLS.recoverMediaError();
+            else showPlaybackError(data, false);
+          });
+          HLS.loadSource(src);
+          HLS.attachMedia(video);
+        }).catch(() => {
+          if (video !== PV) return;
+          video.src = src;
+          video.load();
+        });
+        return;
+      }
+      video.src = src;
+      video.load();
+      return;
+    }
     video.src = src;
     video.load();
   }
@@ -563,6 +641,9 @@
 
   function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
   function toggleFull() {
+    // On iPhone the watch page already fills the whole screen. The native
+    // fullscreen player adds iOS buttons, so keep the clean in-page player.
+    if (IS_IOS) return;
     const element = $("#player");
     const v = PV;
     if (fsElement()) {
@@ -633,9 +714,19 @@
   };
   const pVlc = $("#pVlc");
   if (pVlc) {
-    pVlc.hidden = hasNative();
+    pVlc.hidden = hasNative() || IS_IOS;
     pVlc.onclick = openExternalPlayer;
   }
+  if (IS_IOS && pPip) pPip.hidden = true;
+  const tapPlayButton = $("#tapPlay");
+  if (tapPlayButton) tapPlayButton.onclick = () => {
+    showTapPlay(false);
+    const m = media();
+    if (m) startPlayback(m);
+  };
+  ["gesturestart", "gesturechange"].forEach((name) => {
+    document.addEventListener(name, (event) => event.preventDefault(), { passive: false });
+  });
   const pNative = $("#pnative");
   if (pNative) {
     pNative.hidden = !hasNative();
@@ -852,7 +943,10 @@
     changing = true;
     const generation = loadGeneration;
     const links = await versions;
-    const backup = links.find(l => !attempted.has(l[0]));
+    // On iPhone try native MP4/HLS versions before MKV backups.
+    const priority = (url) => ["mp4", "m4v", "mov", "webm", "m3u8"].includes(fileExtension(url)) ? 0 : 1;
+    const ordered = IS_IOS ? [...links].sort((a, b) => priority(a[0]) - priority(b[0])) : links;
+    const backup = ordered.find(l => !attempted.has(l[0]));
     if (backup && generation === loadGeneration) {
       resumeAt = mTime() || resumeAt;
       videoUrl = backup[0];
