@@ -395,7 +395,7 @@ for (const x of reelLinks) {
     if (d.episode != null) link.episode = d.episode;
     return link;
   });
-  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url, x);
+  push(c.title, type, links, String(x.title_fa || "").trim(), x.image || posters[x.url] || "", x.url, x);
 }
 
 // ---- source 4: local movie/series exports on the user's computer ----

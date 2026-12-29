@@ -78,6 +78,16 @@ async function loadListing() {
   return items;
 }
 
+// Listing images are 360x480 thumbnails on the site's /wp-content/uploads;
+// the original image is the same path without the -WxH suffix.
+function imageOf(item) {
+  let p = String((item && item.image) || '').trim();
+  if (!p) return '';
+  if (p.startsWith('//')) p = 'https:' + p;
+  else if (!/^https?:\/\//i.test(p)) p = BASE + p;
+  return p.replace(/-\d+x\d+(\.(?:jpe?g|png|webp|avif))(?=$|\?)/i, '$1');
+}
+
 function titleOf(item, type) {
   const label = type === 'series' ? 'سریال' : 'فیلم';
   // Keep the Persian name separately (title_fa) so Persian digits or words in
@@ -102,6 +112,7 @@ function makeEntry(item, html) {
     imdb,
     title_fa: cleanText(item.title_fa),
     year: Number(item.year) || 0,
+    image: imageOf(item),
     type,
     error: null,
   };
@@ -143,6 +154,17 @@ async function main() {
   }
 
   const listing = await loadListing();
+
+  // Backfill covers for entries saved before images were stored (or whose
+  // listing image was added later).
+  let backfilled = 0;
+  for (const e of entries) {
+    if (e.image) continue;
+    const item = listing.get(itemKey(e.url));
+    const img = imageOf(item);
+    if (img) { e.image = img; backfilled++; }
+  }
+
   const candidates = [];
   for (const item of listing.values()) {
     const key = itemKey(item.url);
@@ -151,10 +173,10 @@ async function main() {
     if (byUrl.has(url)) continue;
     candidates.push(item);
   }
-  console.log(`listing posts: ${listing.size}, new pages to fetch: ${candidates.length}`);
+  console.log(`listing posts: ${listing.size}, new pages to fetch: ${candidates.length}, covers backfilled: ${backfilled}`);
 
   const fresh = await fetchEntries(candidates.slice(0, MAX_NEW));
-  if (!fresh.length) {
+  if (!fresh.length && !backfilled) {
     console.log('nothing new, data unchanged');
     return;
   }
@@ -162,7 +184,7 @@ async function main() {
   const merged = [...byUrl.values()].sort((a, b) => a.url.localeCompare(b.url));
   fs.writeFileSync(OUT_JSON, JSON.stringify(merged, null, 2));
   const links = merged.reduce((n, e) => n + (e.downloads || []).length, 0);
-  console.log(`added: ${fresh.length}, entries: ${merged.length}, links: ${links}`);
+  console.log(`added: ${fresh.length}, entries: ${merged.length}, links: ${links}, images: ${merged.filter((e) => e.image).length}`);
 }
 
 main().catch((e) => {
