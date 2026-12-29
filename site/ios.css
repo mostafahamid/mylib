@@ -1,0 +1,128 @@
+/* iPhone / iOS web app fixes: real full-screen size, safe areas and a clean player. */
+html { height: 100%; -webkit-text-size-adjust: 100%; }
+html.ios, html.ios body { overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; }
+
+/* Keep the test page from scrolling behind the player and fit the home indicator. */
+html.ios body.home-mode { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+html.ios .sitebar { padding-top: calc(10px + env(safe-area-inset-top)); }
+html.ios .bnav { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+html.ios input[type="search"],
+html.ios input[type="text"],
+html.ios input:not([type]),
+html.ios textarea { font-size: 16px; }
+
+/* Use the real visible screen (not 100vh behind the Safari bars). */
+body.watch-mode {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.watch-mode .player {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: 100vw;
+  margin: 0;
+}
+body.watch-mode .player .scr { flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%; }
+body.watch-mode .player video,
+body.watch-mode .player movi-player {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+body.watch-mode .pui {
+  box-sizing: border-box;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+body.watch-mode .ptop,
+body.watch-mode .pbot { box-sizing: border-box; max-width: 100%; min-width: 0; }
+body.watch-mode .pchips { flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+body.watch-mode .pchips::-webkit-scrollbar { display: none; }
+
+/* iPhone: controls float over the picture and fade out while playing, so the
+   big phone menu never covers the video. */
+body.ios.watch-mode .pui {
+  position: absolute;
+  inset: 0;
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+  border-top: 0;
+  justify-content: space-between;
+  align-items: stretch;
+  opacity: 1;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+body.ios.watch-mode .pui.hid { opacity: 0; pointer-events: none; }
+body.ios.watch-mode .pui.hid .ptop,
+body.ios.watch-mode .pui.hid .pbot { opacity: 0; pointer-events: none; }
+body.ios.watch-mode .pchips { order: 4; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; }
+body.ios.watch-mode .pchips > .pchip { flex: 0 0 auto; }
+body.ios.watch-mode .pchips > .psub { flex: 0 0 auto; max-width: 180px; }
+
+/* Big tap-to-play button: shown only when iPhone blocks unmuted autoplay. */
+.tap-play {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 26px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(201, 171, 255, .96);
+  color: #211335;
+  font-weight: 800;
+  font-size: 17px;
+  cursor: pointer;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .45);
+}
+.tap-play::before { content: "▶"; font-size: 15px; }
+
+/* iPhone: hide buttons that do not work or duplicate the iOS player. */
+body.ios #lock,
+body.ios #pPip,
+body.ios #pVlc,
+body.ios #pZoom,
+body.ios #pFull,
+body.ios #captions,
+body.ios .pvol,
+body.ios #pExternal,
+body.ios #pnative { display: none !important; }
+
+/* Portrait phones: compact bars, seek on its own full-width row. */
+@media (max-width: 760px) {
+  body.watch-mode .ptop { padding: 6px 10px; gap: 8px; }
+  body.watch-mode .pbot { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  body.ios.watch-mode .ptop,
+  body.ios.watch-mode .pbot { padding: 7px 9px; gap: 6px; }
+  body.watch-mode .pseek { order: -2; flex: 1 1 100%; min-width: 0; width: 100%; }
+  body.watch-mode .pchips { order: 5; flex: 1 1 100%; }
+  body.watch-mode .pbig { width: 40px; height: 40px; }
+  body.watch-mode .pchip,
+  body.watch-mode .icbtn { height: 32px; padding: 0 8px; font-size: 11.5px; }
+  body.watch-mode .ptime { margin-inline-start: auto; }
+}
