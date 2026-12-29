@@ -45615,7 +45615,26 @@
   {
     "url": "https://zardfilm.in/movie/%d9%81%db%8c%d9%84%d9%85-%d8%af%d8%b1%d8%ae%d8%aa-%da%af%d8%b1%d8%af%d9%88/",
     "title": "دانلود فیلم درخت گردو رایگان و کامل",
-    "downloads": [],
+    "downloads": [
+      {
+        "url": "https://d.tarahipro.ir/Af/movie/Walnut%20Tree%202020/Walnut.Tree.2020.1080p.ZF.mkv",
+        "quality": "1080p",
+        "label": "",
+        "dub": 0
+      },
+      {
+        "url": "https://d.tarahipro.ir/Af/movie/Walnut%20Tree%202020/Walnut.Tree.2020.720p.ZF.mkv",
+        "quality": "720p",
+        "label": "",
+        "dub": 0
+      },
+      {
+        "url": "https://d.tarahipro.ir/Af/movie/Walnut%20Tree%202020/Walnut.Tree.2020.480p.ZF.mkv",
+        "quality": "480p",
+        "label": "",
+        "dub": 0
+      }
+    ],
     "error": null
   },
   {
