@@ -55,7 +55,11 @@ class DownloadTest {
             val bytes = activity.contentResolver.openInputStream(manager.getUriForDownloadedFile(row.id)!!)!!.use { it.readBytes() }
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             assertEquals("7e3f3c5c412a499cbe8725112de33c17de33198764420aadb21db0e5e3459431", hash)
+            // DownloadManager runs in real time, but the screen's 1.5 s refresh
+            // delay runs on the Compose test clock. Advance past a refresh after
+            // the verified download, even on emulators rendering very slowly.
             ui.waitUntil(15000) {
+                ui.mainClock.advanceTimeBy(1600)
                 ui.onAllNodesWithText("دریافت شد").fetchSemanticsNodes().isNotEmpty()
             }
             ui.onNodeWithText(item.displayName).assertIsDisplayed()
