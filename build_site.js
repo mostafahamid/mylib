@@ -546,6 +546,77 @@ for (const r of rows) {
 }
 console.log("merged duplicate cards:", mergeCount, "->", mergedRows.length, "cards");
 
+// ---- rescue empty placeholder cards that duplicate a linked card ----
+// Some TMDB/zardfilm placeholders have no links while the same title exists
+// in f2mland/f2mreel under a differently ordered title
+// (e.g. "Memories of the Alhambra 2018 خاطرات الحمرا" vs
+// "خاطرات الحمرا Memories of the Alhambra"). Match by English title, type and
+// year, then keep one card and move the links onto it. Ambiguous matches and
+// rows with conflicting TMDB ids are left untouched.
+const EPISODIC_TYPES = new Set(["series", "anime", "animation"]);
+function sameKind(a, b) {
+  return a === b || (EPISODIC_TYPES.has(a) && EPISODIC_TYPES.has(b));
+}
+function enKeys(r) {
+  const out = new Set();
+  const add = (v) => { const k = normKey(v); if (k) out.add(k); };
+  add(titleEn(r));
+  add(r.tm && r.tm.on);
+  add(latinTitle(r.t));
+  if (r.display) add(latinTitle(r.display));
+  return out;
+}
+const linkedByEn = new Map();
+const addLinked = (key, r) => {
+  let set = linkedByEn.get(key);
+  if (!set) linkedByEn.set(key, (set = new Set()));
+  set.add(r);
+};
+for (const r of mergedRows) if (r.links.length) for (const k of enKeys(r)) addLinked(k, r);
+const gone = new Set();
+let rescued = 0;
+let rescuedLinks = 0;
+for (const z of mergedRows) {
+  if (gone.has(z) || z.links.length) continue;
+  const matches = new Set();
+  for (const k of enKeys(z)) {
+    for (const l of linkedByEn.get(k) || []) {
+      if (l === z || gone.has(l) || !l.links.length) continue;
+      if (!sameKind(z.type, l.type)) continue;
+      if (z.y && l.y && z.y !== l.y) continue;
+      matches.add(l);
+    }
+  }
+  if (matches.size !== 1) continue;
+  const l = [...matches][0];
+  if (z.tm && l.tm && z.tm.id !== l.tm.id) continue;
+  // Keep the card that carries TMDB metadata; if neither has it, keep the
+  // linked card. The other row's links/metadata move over and it is removed.
+  const target = z.tm && !l.tm ? z : l;
+  const source = target === z ? l : z;
+  for (const link of source.links) if (!target.links.some((e) => e.u === link.u)) target.links.push(link);
+  for (const f of ["display", "summary", "trailer", "featured", "introEnd", "match"]) {
+    if (!target[f] && source[f]) target[f] = source[f];
+  }
+  if (!target.tfa && source.tfa) target.tfa = source.tfa;
+  if (!target.y && source.y) target.y = source.y;
+  if (!target.tm && source.tm) target.tm = source.tm;
+  if (target.type === "other" && source.type !== "other") target.type = source.type;
+  target.updated = Math.max(target.updated || 0, source.updated || 0);
+  gone.add(source);
+  for (const k of enKeys(source)) { const set = linkedByEn.get(k); if (set) set.delete(source); }
+  for (const k of enKeys(target)) addLinked(k, target);
+  rescued++;
+  rescuedLinks += source.links.length;
+  if (process.env.RESCUE_LOG) console.log(`rescue: ${z.t} (${z.y}) <-> ${l.t} (${l.y}) -> keep ${target.t}`);
+}
+if (rescued) {
+  const kept = mergedRows.filter((r) => !gone.has(r));
+  mergedRows.length = 0;
+  mergedRows.push(...kept);
+  console.log("rescued empty cards:", rescued, "links moved:", rescuedLinks);
+}
+
 // ---- curate links and sort ----
 const restored = process.env.RECOVER_LINKS === "0" ? 0 : await recoverLinks(mergedRows, f2m, changes);
 for (const r of mergedRows) {
