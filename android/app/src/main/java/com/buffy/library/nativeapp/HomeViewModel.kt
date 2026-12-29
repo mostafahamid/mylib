@@ -76,6 +76,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .sortedByDescending { it.value as Long }.map { it.key.removePrefix("time:") }.take(16)
     }
     fun lastPlayed(title: Title) = history.getString("last:" + title.name, null)
+    fun progress(title: Title, episode: Episode): Long =
+        history.getLong(title.name + " · " + episode.label, 0L)
     fun seen(title: Title, episode: Episode) = history.getBoolean("seen:" + title.name + " · " + episode.label, false)
     fun markSeen(title: Title, episode: Episode, seen: Boolean) {
         val key = title.name + " · " + episode.label

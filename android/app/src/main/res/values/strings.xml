@@ -6,6 +6,8 @@
     <string name="details_unavailable">اطلاعات این عنوان دریافت نشد.</string>
     <string name="catalog_vpn_hint">لطفاً VPN را روشن کنید و دوباره تلاش کنید.</string>
     <string name="playback_vpn_hint">اگر VPN روشن است، آن را خاموش کنید و دوباره تلاش کنید.</string>
+    <string name="playback_network_error">اتصال به سرور پخش برقرار نشد.</string>
+    <string name="playback_network_hint">اینترنت را بررسی کنید؛ اگر VPN روشن است، آن را خاموش یا تغییر دهید و دوباره تلاش کنید.</string>
     <string name="retry">تلاش دوباره</string>
     <string name="http_error">پخش ناموفق بود. کد خطای سرور %1$d</string>
     <string name="playback_error">پخش ناموفق بود · %1$s</string>

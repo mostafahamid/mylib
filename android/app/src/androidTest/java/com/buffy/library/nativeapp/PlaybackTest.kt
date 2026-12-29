@@ -35,8 +35,9 @@ class PlaybackTest {
             assertTrue("Expected a connection failure", failed)
             scenario.onActivity { activity ->
                 val labels = activity.window.decorView.allViews.filterIsInstance<TextView>()
-                val hint = labels.first { it.text.contains("اگر VPN روشن است، آن را خاموش کنید") }
+                val hint = labels.first { it.text == activity.getString(R.string.playback_network_hint) }
                 assertTrue(hint.isShown)
+                assertTrue(labels.any { it.isShown && it.text == activity.getString(R.string.playback_network_error) })
                 assertFalse(labels.any { it.isShown && it.text.contains("VPN را روشن کنید") })
                 val retry = labels.first { it.text == activity.getString(R.string.retry) }
                 assertTrue(retry.isShown && retry.performClick())

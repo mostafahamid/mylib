@@ -75,6 +75,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private lateinit var screen: PlayerView
     private lateinit var errorPanel: LinearLayout
     private lateinit var errorText: TextView
+    private lateinit var errorHint: TextView
     private var selected = 0
     private var resume = true
     internal var player: ExoPlayer? = null
@@ -165,12 +166,13 @@ class VideoPlayerActivity : ComponentActivity() {
             setBackgroundColor(0xDD151B28.toInt())
             setPadding(32, 16, 32, 16)
             addView(errorText)
-            addView(TextView(context).apply {
+            errorHint = TextView(context).apply {
                 setText(R.string.playback_vpn_hint)
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 textSize = 16f
-            })
+            }
+            addView(errorHint)
             addView(button(getString(R.string.retry)) {
                 if (trailer) {
                     attempted.clear()
@@ -210,23 +212,31 @@ class VideoPlayerActivity : ComponentActivity() {
         screen.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (!trailer && exo.currentPosition > 0 && !exo.isCurrentMediaItemLive) {
-                    history.edit().putLong(key, exo.currentPosition).apply()
+                val failedAt = exo.currentPosition
+                val failedDuration = exo.duration.takeIf { it > 0 } ?: 0L
+                val failedNearEnd = !trailer && ResumePolicy.isFinished(failedAt, failedDuration)
+                if (!trailer && failedAt > 0 && !exo.isCurrentMediaItemLive && !failedNearEnd) {
+                    persistPosition(failedAt, failedDuration)
                 }
                 val backup = urls.indices.filter { it !in attempted }
                     .maxByOrNull { labels[it].contains("دوبله") == labels[selected].contains("دوبله") }
                 if (backup != null && !exo.isCurrentMediaItemLive) {
                     selected = backup
                     toast("تلاش با نسخهٔ دیگر · " + labels[backup])
-                    load(resumeAt(), true)
+                    // Near the credits a cleared history key would otherwise restart the backup from zero.
+                    load(if (failedNearEnd) failedAt else resumeAt(), true)
                     return
                 }
+                if (failedNearEnd) persistPosition(failedAt, failedDuration)
                 val cause = error.cause
-                errorText.text = when (cause) {
-                    is HttpDataSource.InvalidResponseCodeException ->
+                val networkFailure = playbackFailureKind(error.errorCode, cause) == PlaybackFailureKind.NETWORK
+                errorText.text = when {
+                    cause is HttpDataSource.InvalidResponseCodeException ->
                         getString(R.string.http_error, cause.responseCode)
+                    networkFailure -> getString(R.string.playback_network_error)
                     else -> getString(R.string.playback_error, error.errorCodeName)
                 }
+                errorHint.setText(if (networkFailure) R.string.playback_network_hint else R.string.playback_vpn_hint)
                 errorPanel.visibility = View.VISIBLE
                 screen.showController()
             }
@@ -381,13 +391,26 @@ class VideoPlayerActivity : ComponentActivity() {
         }.show()
     }
 
+    private fun persistPosition(position: Long, duration: Long) {
+        if (trailer) return
+        when {
+            ResumePolicy.isFinished(position, duration) -> {
+                // Do not offer the credits as the saved position; treat the episode as watched.
+                history.edit().remove(key).putBoolean("seen:$key", true)
+                    .remove("time:$titleName").remove("last:$titleName").apply()
+            }
+            ResumePolicy.shouldSave(position, duration) -> {
+                history.edit().putLong(key, position).putString("last:$titleName", episodeLabel)
+                    .putLong("time:$titleName", System.currentTimeMillis()).apply()
+            }
+        }
+    }
+
     private fun savePosition() {
         if (trailer) return
         val exo = player ?: return
         if (exo.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING) && !exo.isCurrentMediaItemLive) {
-            if (exo.currentPosition < 1000) return
-            history.edit().putLong(key, exo.currentPosition).putString("last:$titleName", episodeLabel)
-                .putLong("time:$titleName", System.currentTimeMillis()).apply()
+            persistPosition(exo.currentPosition, exo.duration.takeIf { it > 0 } ?: 0L)
         }
     }
 

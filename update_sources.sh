@@ -42,7 +42,7 @@ fi
 PREVIEW_LIMIT="${PREVIEW_LIMIT:-100}" TRANSLATE_LIMIT="${TRANSLATE_LIMIT:-100}" bun build_site.js
 if [ "${BUILD_APK:-0}" = "1" ]; then
   echo "== rebuild apk =="
-  bash android/build.sh
+  (cd android && ./gradlew assembleDebug)
 fi
 
 if [ "${NO_DEPLOY:-0}" = "1" ]; then

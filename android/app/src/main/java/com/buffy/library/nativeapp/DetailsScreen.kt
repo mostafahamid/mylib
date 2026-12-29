@@ -86,9 +86,12 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                         Extras(details)
                     }
                     if (last != null && last.sources.any { it.playable }) {
+                        val savedAt = remember(title, last, revision) { home.progress(title, last) }
                         Button({ launchEpisode(context, title, last, details, null) },
                             Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            Text("ادامهٔ تماشا · " + last.label)
+                            Text(if (savedAt >= ResumePolicy.MIN_SAVE_MS)
+                                "ادامه از " + formatPlaybackTime(savedAt) + " · " + last.label
+                            else "پخش · " + last.label)
                         }
                     }
                 }

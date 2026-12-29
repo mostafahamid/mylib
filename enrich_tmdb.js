@@ -227,4 +227,4 @@ save();
 const secs = Math.round((Date.now() - started) / 1000);
 console.log(`DONE in ${secs}s - lookups: ${done}, matched: ${matched}, misses: ${done - matched}`);
 console.log(`cache file: ${CACHE_FILE} (${(fs.statSync(CACHE_FILE).size / 1048576).toFixed(1)} MB)`);
-console.log("next: bun build_site.js   then   bash android/build.sh");
+console.log("next: bun build_site.js   then   (cd android && ./gradlew assembleDebug)");

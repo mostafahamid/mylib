@@ -3,6 +3,7 @@
 .update.lock
 *.apk
 *.idsig
+*.keystore
 site-upload.zip
 preview-*.png
 build/

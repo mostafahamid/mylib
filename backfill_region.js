@@ -72,4 +72,4 @@ await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 fs.writeFileSync("tmdb_cache.json", JSON.stringify(cache));
 const secs = Math.round((Date.now() - started) / 1000);
 console.log(`DONE in ${secs}s - processed: ${done}, touched: ${filled}`);
-console.log("next: bun build_site.js   then   bash android/build.sh");
+console.log("next: bun build_site.js   then   (cd android && ./gradlew assembleDebug)");

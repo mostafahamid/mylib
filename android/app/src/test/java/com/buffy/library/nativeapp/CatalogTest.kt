@@ -24,7 +24,8 @@ class CatalogTest {
             assertEquals(repo.bundled(), actual)
 
             val rows = JsonParser.parseString(
-                script.substringAfter("window.LIB_INDEX=").substringBefore(";\nwindow.LIB_FEATURED=")
+                script.substringAfter("window.LIB_INDEX=").substringBefore("window.LIB_FEATURED=")
+                    .trimEnd().removeSuffix(";")
             ).asJsonArray.map { it.asJsonArray }
             val animation = rows.filter { it[2].asInt in 2..3 && it[5].asInt > 0 }
             assertEquals(animation.map { it[0].asString }, actual.anime.map { it.name })
