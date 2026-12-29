@@ -442,7 +442,8 @@ let localLinks = [];
 try {
   localLinks = JSON.parse(fs.readFileSync("local_links.json", "utf8"));
 } catch (_) {}
-for (const x of localLinks) {
+const documentaries = JSON.parse(fs.readFileSync("documentary_links.json", "utf8"));
+for (const x of [...localLinks, ...documentaries]) {
   const c = cleanTitle(x.title);
   if (!c.title) continue;
   let type = x.type === "movie" || x.type === "series" ? x.type : c.type;
