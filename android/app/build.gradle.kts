@@ -31,8 +31,8 @@ android {
         applicationId = "com.buffy.library.nativeapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.5"
+        versionCode = 11
+        versionName = "2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -267,7 +267,9 @@ function curate(rawLinks) {
   const dubRanks = new Set();
   for (const l of dubLinks) {
     const r = rank(l);
-    if (dubRanks.has(r)) continue;
+    // Links imported from the user's own files are always kept, even when the
+    // online source already has a dubbed link of the same quality.
+    if (dubRanks.has(r) && !l.local) continue;
     dubRanks.add(r);
     dub.push(l);
   }
@@ -366,6 +368,31 @@ for (const x of zf) {
     return link;
   });
   push(c.title, type, links, "", posters[x.url] || "", x.url, x);
+}
+
+// ---- source 3: local movie/series exports on the user's computer ----
+// Written by import_local.js from movies.json / series.json / favorites.json.
+// Entries are overlays: only links the online sources do not already have,
+// reusing the online source's title so they merge into the same card.
+let localLinks = [];
+try {
+  localLinks = JSON.parse(fs.readFileSync("local_links.json", "utf8"));
+} catch (_) {}
+for (const x of localLinks) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = x.type === "movie" || x.type === "series" ? x.type : c.type;
+  if (type === "other" && /\/series\//.test(x.url || "")) type = "series";
+  const links = (x.downloads || []).filter(Boolean).map((d) => ({
+    u: d.url,
+    q: (d.quality || qualityFromUrl(d.url) || "").trim(),
+    l: (d.label || "").trim(),
+    s: 2,
+    local: true,
+    d: d.dub ? 1 : 0,
+    h: d.hsub ? 1 : 0,
+  }));
+  push(c.title, type, links, String(x.title_fa || "").trim(), x.image || posters[x.url] || "", x.url || "", x);
 }
 
 for (const [source, edit] of Object.entries(changes)) {
