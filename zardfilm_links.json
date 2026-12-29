@@ -427123,7 +427123,20 @@
   {
     "url": "https://zardfilm.in/movie/motreb/",
     "title": "دانلود فیلم مطرب کیفیت (Full HD) رایگان و بدون سانسور",
-    "downloads": [],
+    "downloads": [
+      {
+        "url": "https://d.tarahipro.ir/Af/movie/The%20Singer%202020/The.Singer.2020.1080p.ZF.mkv",
+        "quality": "1080p",
+        "label": "",
+        "dub": 0
+      },
+      {
+        "url": "https://d.tarahipro.ir/Af/movie/The%20Singer%202020/The.Singer.2020.720p.ZF.mkv",
+        "quality": "720p",
+        "label": "",
+        "dub": 0
+      }
+    ],
     "error": null
   },
   {
