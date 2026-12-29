@@ -10,6 +10,7 @@ import { collectDetails, describe } from "./catalog_details.mjs";
 
 import { recoverLinks, matchSource } from "./recover_links.mjs";
 import { extraEpisodes, mergeCards } from "./catalog_quality.mjs";
+import { matches as reelMatches } from "./reel_restore.mjs";
 import { health, unavailable } from "./check_catalog.mjs";
 const missingFile = unavailable(health());
 const edits = fs.existsSync("catalog_edits.json") ? JSON.parse(fs.readFileSync("catalog_edits.json", "utf8")) : {};
@@ -221,7 +222,7 @@ function buildSeasons(links) {
         // dubbed links have no sub type, so f2mland's title-wide hard-sub flag
         // does not create a second dubbed copy next to the real dub link
         const dubFlag = isDub(l) ? 1 : 0;
-        const key = `${qLabel(l)}|${dubFlag ? "dub" : subType(l)}|${dubFlag}|${!!l.combined}`;
+        const key = l.restored ? l.u : `${qLabel(l)}|${dubFlag ? "dub" : subType(l)}|${dubFlag}|${!!l.combined}`;
         const prev = byQ.get(key);
         if (!prev || (missingFile(l.u) !== missingFile(prev.u) ? missingFile(prev.u) :
             String(l.u).length < String(prev.u).length)) byQ.set(key, l);
@@ -321,6 +322,7 @@ function push(title, type, links, tfa, img, source, metadata = {}) {
     recs.set(key, r);
   }
   if (!edit.links && matchSource(source)) r.match = source;
+  if (/^https:\/\/www\.f2m(?:land|reel)\.top\//.test(source)) r.reelPath = new URL(source).pathname;
   if (edit.title) r.display = edit.title;
   if (!r.summary && metadata.summary) r.summary = metadata.summary;
   if (!r.trailer && metadata.trailer) r.trailer = metadata.trailer;
@@ -531,6 +533,16 @@ for (const r of rows) {
 }
 if (hits) console.log("tmdb matches:", hits, "/", rows.length);
 
+// Detach bad yearless cache hits before they can mix independent shows.
+for (const r of rows) {
+  if ((r.tm?.id === 108154 && (r.reelPath === "/series/agents-of-s-h-i-e-l-d/" || /^Agents of Mystery\b/i.test(r.t))) ||
+      (r.tm?.id === 35242 && r.reelPath === "/series/yargi/") ||
+      (r.tm?.id === 14396 && r.reelPath)) {
+    r.tm = null;
+    r.y = yearOf(r.t) || (/^Agents of Mystery\b/i.test(r.t) ? 2024 : 0) || ({"/series/yargi/":2021,"/series/the-head/":2020,
+      "/series/the-night-agent/":2023,"/series/the-white-lotus/":2021})[r.reelPath] || 0;
+  }
+}
 // ---- merge rows that point at the same TMDB id ----
 const groups = new Map();
 const mergedRows = [];
@@ -646,21 +658,51 @@ for (const r of mergedRows) {
     "local:" + createHash("sha256").update(r.type + "/" + r.t).digest("hex").slice(0,20);
 }
 const reviewed = JSON.parse(fs.readFileSync("reviewed_cards.json", "utf8"));
-const combined = mergeCards(mergedRows, reviewed);
+const archive = new Set(JSON.parse(fs.readFileSync("archive_ids.json","utf8")));
+const pages = JSON.parse(fs.readFileSync("reel_restored.json","utf8"));
+const prepared = mergeCards(mergedRows, reviewed);
+const aliases = {nightAgent:["tv:129552","local:d09741efe83daf31456d"]};
+const approved = new Set();
+let restoredPages = 0;
+for (const [pathname, imdb, id, ...duplicates] of reelMatches) {
+  const page = pages[pathname];
+  const target = prepared.find(r=>r.id===id);
+  const edit = changes["https://www.f2mreel.top"+pathname];
+  if (!target || !page || (imdb && page.imdb !== imdb) || edit?.hidden || edit?.links) continue;
+  target.reelImage = page.image;
+  target.summary = edit?.summary || page.summary;
+  if (!page.downloads.length) continue;
+  const related = prepared.filter(r=>r.id===id || duplicates.includes(r.id));
+  target.searchAliases = related.filter(r=>r!==target && archive.has(r.id)).map(r=>r.t).join(" ");
+  const known = new Set(related.flatMap(r=>
+    r.cur.episodic ? r.cur.seasons.flatMap(([,eps])=>eps.flatMap(([,ls])=>ls.map(l=>l[0]))) :
+      [...r.cur.main,...r.cur.dub,r.cur.alt].filter(Boolean).map(l=>l.u)).map(u=>u.split("?v=")[0]));
+  const links = page.downloads.filter(d=>!known.has(d.url.split("?v=")[0])).map(d=>({u:d.url,q:d.quality,l:d.label,d:d.dub,h:d.hsub,
+    season:d.season,episode:d.episode,s:3,explicit:true,restored:true}));
+  const key = "local:reel:"+pathname;
+  prepared.push({id:key,links,cur:curate(links)});
+  aliases[pathname] = [id,key,...duplicates];
+  for (const duplicate of duplicates) approved.add(duplicate);
+  restoredPages++;
+}
+const combined = mergeCards(prepared,aliases,approved);
+console.log("Restored from verified Reel pages:", restoredPages);
 console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
 for (const r of combined) {
   r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
   const before = prior.get(r.id) || prior.get(r.t) || prior.get([r.tfa, r.t].filter(Boolean).join(" "));
   const grew = before && before[14] != null && r.episodes > before[14];
   const fresh = prior.size && (!before || (!before[5] && r.links.length));
-  r.updated = Math.max(r.updated || 0, grew || fresh ? Date.now() : before?.[13] || 0);
+  r.updated = r.links.length ? Math.max(r.updated || 0, grew || fresh ? Date.now() : before?.[13] || 0) : 0;
   r.y = r.y || (r.tm && r.tm.y) || 0;
 }
 
 // newest added or updated first, then the rest by release year
-// Keep unresolved entries in the source files for repair on subsequent runs.
+// Only reinstate previously published archive rows, after playable results.
 console.log("pending without links:", combined.filter(r => !r.links.length).length);
-rows = combined.filter(r => r.links.length).sort((a, b) => (b.updated > 0) - (a.updated > 0) || (b.updated || 0) - (a.updated || 0) || (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
+rows = combined.filter(r => r.links.length || archive.has(r.id)).sort((a, b) =>
+  Number(!!b.links.length) - Number(!!a.links.length) ||
+  (b.updated || 0) - (a.updated || 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
 rows.forEach((r, i) => (r._idx = i));
 
 // ---- category mask per title (genres + region + trending) ----
@@ -839,7 +881,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       f,
       shown.length,
       shardNo,
-      (r.tm && r.tm.p) || r.post || "",
+      r.reelImage || (r.tm && r.tm.p) || r.post || "",
       r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
       r.catMask || 0,
       r.specialMask || 0,
@@ -849,6 +891,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       r.episodes,
       r._en,
       r._fa,
+      ...(r.searchAliases ? [r.searchAliases] : []),
     ]);
   }
   shardNo++;
@@ -908,7 +951,7 @@ const meta = {
   titles: index.length,
   release: edits.release || null,
   restored,
-  pending: combined.length - rows.length,
+  pending: combined.filter(r=>!r.links.length).length,
   missing: index.filter(row=>!row[5]).length,
   links: totalLinks,
   shards: shardNo,

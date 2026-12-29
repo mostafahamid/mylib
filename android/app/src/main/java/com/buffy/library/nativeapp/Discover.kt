@@ -160,7 +160,7 @@ private fun PosterCard(title: Title, home: HomeViewModel, modifier: Modifier = M
             Icon(Icons.Default.PlayArrow, null, tint = Lilac.copy(alpha = 0.6f), modifier = Modifier.size(42.dp))
             Artwork(title.posterUrl, Modifier.matchParentSize())
             Rating(title.rating, Modifier.align(Alignment.TopEnd).padding(7.dp))
-            val badges = listOfNotNull(title.quality.takeIf { it.isNotBlank() },
+            val badges = if (!title.available) "فعلاً بدون لینک" else listOfNotNull(title.quality.takeIf { it.isNotBlank() },
                 "دوبله".takeIf { title.flags and 16 != 0 }).joinToString(" · ")
             if (badges.isNotEmpty()) Text(badges,
                 Modifier.align(Alignment.BottomStart).padding(6.dp)
@@ -210,7 +210,7 @@ internal fun Browse(catalog: Catalog, home: HomeViewModel, tab: Tab, query: Stri
     var sort by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf("") }
     val titles = when {
-        query != null || tab == Tab.Saved -> catalog.all
+        query != null || tab == Tab.Saved -> remember(catalog) { catalog.all + catalog.archive }
         tab == Tab.Movies -> catalog.movies
         tab == Tab.Anime -> catalog.anime
         else -> catalog.series

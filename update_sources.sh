@@ -27,6 +27,7 @@ bun refresh_f2mland.js || true
 
 echo "== quick update: f2mreel titles/series not in f2mland =="
 bun refresh_f2mreel.js || true
+node reel_restore.mjs || echo "Keeping previously verified archive pages"
 
 echo "== covers for titles TMDB does not have =="
 POSTER_FETCH_MAX="${POSTER_FETCH_MAX:-200}" bun enrich_posters.js || true

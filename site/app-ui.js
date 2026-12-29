@@ -44,7 +44,8 @@
     const r = IDX[i];
     const b = el("button", "card");
     b.dataset.i = String(i);
-    const dub = (r[4] & 16) ? '<span class="dub">دوبله</span>' : "";
+    const dub = !r[5] ? '<span class="dub">فعلاً بدون لینک</span>' :
+      (r[4] & 16) ? '<span class="dub">دوبله</span>' : "";
     const rate = r[8] ? '<span class="rate">★ ' + Number(r[8]).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "";
     const img = r[7] ? '<img loading="lazy" src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "";
     const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
@@ -360,6 +361,10 @@
     const ov = body.querySelector("#dtOv");
     LIB.story(ov,rec.ov);
     LIB.trailer(body.querySelector("#trailer"),r,rec);
+    if (!r[5]) {
+      dtBody.textContent = "فعلاً لینک دانلودی برای این عنوان موجود نیست.";
+      return;
+    }
 
     // ---- series ----
     if (rec.s && rec.s.length) {

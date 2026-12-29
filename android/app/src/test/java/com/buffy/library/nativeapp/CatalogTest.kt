@@ -27,6 +27,8 @@ class CatalogTest {
                 script.substringAfter("window.LIB_INDEX=").substringBefore("window.LIB_FEATURED=")
                     .trimEnd().removeSuffix(";")
             ).asJsonArray.map { it.asJsonArray }
+            assertEquals(rows.filter { it[5].asInt == 0 }.map { it[12].asString }, actual.archive.map { it.id })
+            assertTrue(actual.archive.all { !it.available && it.posterUrl != null })
             val animation = rows.filter { it[2].asInt in 2..3 && it[5].asInt > 0 }
             assertEquals(animation.map { it[0].asString }, actual.anime.map { it.name })
             assertTrue(findTitles(actual.anime, "Toy Story ۲۰۱۰", "").isNotEmpty())

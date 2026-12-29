@@ -26,14 +26,14 @@ export function hasGap(downloads) {
 }
 
 // Merge already curated lists so alternate sources of the same quality survive.
-export function mergeCards(rows, reviewed) {
+export function mergeCards(rows, reviewed, approved = new Set()) {
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const [keep, ...others] of Object.values(reviewed)) {
     const a = byId.get(keep);
     if (!a) continue;
     for (const id of others) {
       const b = byId.get(id);
-      if (!b || !id.startsWith("local:") || a === b) continue;
+      if (!b || (!id.startsWith("local:") && !approved.has(id)) || a === b) continue;
       if (a.links.length && b.links.length) {
         if (a.cur.episodic !== b.cur.episodic) continue;
         if (a.cur.episodic) {

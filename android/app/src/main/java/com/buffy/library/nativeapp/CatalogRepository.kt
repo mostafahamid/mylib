@@ -26,6 +26,8 @@ data class Title(
     val episodes: Int,
     val englishName: String = "",
     val persianName: String = "",
+    val available: Boolean = true,
+    val searchAliases: String = "",
 ) {
     val englishTitle get() = englishName.ifBlank { persianName.ifBlank { name } }
     val persianTitle get() = persianName.ifBlank { if (englishName.isNotBlank()) "" else name }
@@ -38,7 +40,7 @@ data class Title(
         flags and 8 != 0 -> "480p"
         else -> ""
     }
-    val searchKey = normalize("$name $englishName $persianName $year")
+    val searchKey = normalize("$name $englishName $persianName $year $searchAliases")
     fun matches(bit: Int) = bit < 0 || (categories and (1L shl bit)) != 0L
 }
 
@@ -55,6 +57,7 @@ data class Catalog(
     val featured: List<Feature>,
     val release: Pair<String, String>? = null,
     val clips: List<Feature> = emptyList(),
+    val archive: List<Title> = emptyList(),
 ) {
     val all = (movies + series + extras).sortedBy { it.index }
     val anime = extras.filter { it.type == 2 || it.type == 3 }
@@ -113,6 +116,7 @@ internal fun parseIndex(script: String): Catalog {
     val movies = mutableListOf<Title>()
     val series = mutableListOf<Title>()
     val extras = mutableListOf<Title>()
+    val archive = mutableListOf<Title>()
     JsonReader(json.reader()).use { rows ->
         rows.strictness = Strictness.STRICT
         rows.beginArray()
@@ -137,19 +141,21 @@ internal fun parseIndex(script: String): Catalog {
             val episodes = if (rows.hasNext()) rows.nextInt() else 0
             val english = if (rows.hasNext()) rows.nextString() else ""
             val persian = if (rows.hasNext()) rows.nextString() else ""
+            val aliases = if (rows.hasNext()) rows.nextString() else ""
             while (rows.hasNext()) rows.skipValue()
             rows.endArray()
 
             // Match the movie and series rails in site/app.js.
-            if (links <= 0 || name.isBlank()) continue
-            val section = when (type) {
-                0 -> movies
-                1 -> series
+            if (name.isBlank()) continue
+            val section = when {
+                links <= 0 -> archive
+                type == 0 -> movies
+                type == 1 -> series
                 else -> extras
             }
             section.add(Title(index, shard, name, year, imageUrl(poster), rating,
                 type == 1, genres or (special shl 27), type, flags, countries, id, updated, episodes,
-                english, persian))
+                english, persian, links > 0, aliases))
         }
         rows.endArray()
         require(rows.peek() == JsonToken.END_DOCUMENT)
@@ -180,5 +186,5 @@ internal fun parseIndex(script: String): Catalog {
     // Retain original indices for the detail shards even when the rows arrive out of order.
     return Catalog(movies.sortedByDescending { it.updated }, series.sortedByDescending { it.updated },
         extras.sortedByDescending { it.updated }, categories, features("LIB_FEATURED"), release,
-        features("LIB_CLIPS").filter { it.preview != null })
+        features("LIB_CLIPS").filter { it.preview != null }, archive)
 }

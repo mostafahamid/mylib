@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
+import {matches} from "../reel_restore.mjs";
 
 const rev = process.argv[2] || "HEAD";
 const git = (args, options={}) => execFileSync("git",args,{maxBuffer:200e6,...options});
@@ -26,6 +27,16 @@ for (const file of files) {
   offset=end+size+2;
 }
 const index = JSON.parse(fs.readFileSync("site/data-index.js","utf8").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
+const archive = new Set(JSON.parse(fs.readFileSync("archive_ids.json","utf8")));
+const pages = JSON.parse(fs.readFileSync("reel_restored.json","utf8"));
+const restored = new Map(matches.filter(([path])=>pages[path]).map(([path,,id])=>[id,pages[path]]));
+const accounted = new Set(index.map(r=>r[12]));
+for (const [path,,id,...aliases] of matches) {
+  if (!pages[path]?.downloads.length) continue;
+  assert.ok(accounted.has(id),path);
+  for (const alias of aliases) accounted.add(alias);
+}
+for (const id of archive) assert.ok(accounted.has(id),id);
 assert.equal(new Set(index.map(r=>r[12])).size,index.length);
 let count=0;
 for (const n of new Set(index.map(r=>r[6]))) {
@@ -34,8 +45,21 @@ for (const n of new Set(index.map(r=>r[6]))) {
   for (const rec of recs) {
     const r=index[count++];
     assert.equal(r[6],n);
-    assert.ok(r[5] && r[7],r[0]);
-    assert.ok(rec.s?.length || rec.d?.length,r[0]);
+    assert.ok(r[7],r[0]);
+    const page = restored.get(r[12]);
+    if (page) {
+      assert.equal(r[7],page.image);
+      assert.equal(rec.ov,page.summary);
+      const urls=new Set([...(rec.d||[]),...(rec.dub||[]),rec.alt,
+        ...(rec.s||[]).flatMap(([,eps])=>eps.flatMap(([,ls])=>ls))]
+        .filter(Boolean).map(l=>l[0].split("?v=")[0]));
+      for (const link of page.downloads) assert.ok(urls.has(link.url.split("?v=")[0]),link.url);
+    }
+    if (r[5]) assert.ok(rec.s?.length || rec.d?.length,r[0]);
+    else {
+      assert.ok(archive.has(r[12]),r[0]);
+      assert.deepEqual(rec.d,[]);
+    }
   }
 }
 assert.equal(count,index.length);

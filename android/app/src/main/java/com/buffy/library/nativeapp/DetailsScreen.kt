@@ -100,6 +100,7 @@ internal fun DetailsScreen(home: HomeViewModel, title: Title, back: () -> Unit) 
                     home.detailError -> item {
                         CatalogError(stringResource(R.string.details_unavailable)) { home.select(title) }
                     }
+                    !title.available -> item { Text("فعلاً لینک دانلودی برای این عنوان موجود نیست.", Modifier.padding(20.dp)) }
                     episode == null -> item { Text("برای این عنوان لینک امنی موجود نیست.", Modifier.padding(20.dp)) }
                     else -> {
                         if (season != null) {

@@ -3,6 +3,19 @@ import assert from "node:assert/strict";
 import { extraEpisodes, hasGap, mergeCards } from "../catalog_quality.mjs";
 import { inspect, unavailable } from "../check_catalog.mjs";
 import { createHash } from "node:crypto";
+import { extractPage } from "../reel_restore.mjs";
+
+test("archive import checks page identity and uses the Persian story and original poster",()=>{
+  const html=`<a href="https://imdb.com/title/tt12345/"></a>
+    <figure class="entry-poster"><img src="https://images.example/wp-content/uploads/p-360x480.jpg"></figure>
+    <div class="entry-excerpt"><p>داستان دو دوست که برای یافتن گنج راهی سفری طولانی می‌شوند.</p></div>`;
+  assert.equal(extractPage(html,"tt99999"),null);
+  assert.equal(extractPage("<title>پروفایل کاربری</title>",""),null);
+  const page=extractPage(html,"tt12345");
+  assert.equal(page.image,"https://www.f2mreel.top/wp-content/uploads/p.jpg");
+  assert.match(page.summary,/^داستان دو دوست/);
+  assert.deepEqual(page.downloads,[]);
+});
 
 test("only explicit episode numbers and short filename ranges count", () => {
   assert.deepEqual(extraEpisodes("x/S01E01E03.mkv",1,1),[3]);
