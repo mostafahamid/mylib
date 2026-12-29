@@ -9,6 +9,9 @@ import { createHash } from "node:crypto";
 import { collectDetails, describe } from "./catalog_details.mjs";
 
 import { recoverLinks, matchSource } from "./recover_links.mjs";
+import { extraEpisodes, mergeCards } from "./catalog_quality.mjs";
+import { health, unavailable } from "./check_catalog.mjs";
+const missingFile = unavailable(health());
 const edits = fs.existsSync("catalog_edits.json") ? JSON.parse(fs.readFileSync("catalog_edits.json", "utf8")) : {};
 const changes = edits.titles || {};
 const prior = new Map();
@@ -202,9 +205,10 @@ function buildSeasons(links) {
     const e = info ? info.ep : 0;
     let eps = seasons.get(s);
     if (!eps) seasons.set(s, (eps = new Map()));
-    let arr = eps.get(e);
-    if (!arr) eps.set(e, (arr = []));
-    arr.push(l);
+    for (const number of [e, ...extraEpisodes(l.u, s, e)]) {
+      if (!eps.has(number)) eps.set(number, []);
+      eps.get(number).push(number === e ? l : {...l, combined:true});
+    }
   }
 
   const out = [];
@@ -217,13 +221,15 @@ function buildSeasons(links) {
         // dubbed links have no sub type, so f2mland's title-wide hard-sub flag
         // does not create a second dubbed copy next to the real dub link
         const dubFlag = isDub(l) ? 1 : 0;
-        const key = `${qLabel(l)}|${dubFlag ? "dub" : subType(l)}|${dubFlag}`;
+        const key = `${qLabel(l)}|${dubFlag ? "dub" : subType(l)}|${dubFlag}|${!!l.combined}`;
         const prev = byQ.get(key);
-        if (!prev || String(l.u).length < String(prev.u).length) byQ.set(key, l);
+        if (!prev || (missingFile(l.u) !== missingFile(prev.u) ? missingFile(prev.u) :
+            String(l.u).length < String(prev.u).length)) byQ.set(key, l);
       }
       // normal releases first, then dubbed, each best quality first
       const sorted = [...byQ.values()].sort((a, b) =>
-        (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || rank(b) - rank(a) || qLabel(a).localeCompare(qLabel(b))
+        (isDub(a) ? 1 : 0) - (isDub(b) ? 1 : 0) || Number(!!a.combined) - Number(!!b.combined) ||
+        rank(b) - rank(a) || qLabel(a).localeCompare(qLabel(b))
       );
       list.push([ep, sorted.map((l) => [l.u, qLabel(l), subType(l), isDub(l) ? 1 : 0])]);
     }
@@ -246,7 +252,8 @@ function curate(rawLinks) {
   const episodic = links.some(l => l.explicit && epInfo(l)) || links.filter((l) => epInfo(l)).length >= 3;
   if (episodic) return { episodic: true, seasons: buildSeasons(links) };
 
-  const byQuality = (a, b) => rank(b) - rank(a) || String(a.u).length - String(b.u).length;
+  const byQuality = (a, b) => Number(missingFile(a.u)) - Number(missingFile(b.u)) ||
+    rank(b) - rank(a) || String(a.u).length - String(b.u).length;
   const dubLinks = links.filter(isDub).sort(byQuality);
   const plain = links.filter((l) => !isDub(l)).sort(byQuality);
 
@@ -480,6 +487,17 @@ let hits = 0;
 for (const r of rows) {
   const key = cacheKey(r.t, r.type, r.y);
   let hit = key && tmdb.items && tmdb.items[key];
+  // The legacy yearless cache resolved these Korean series to unrelated shows.
+  if (key === "tv:the divorce insurance:0" && hit?.id === 64608)
+    hit = tmdb.items["tv:the divorce insurance:2025"];
+  if (key === "tv:true beauty:0" && hit?.id === 32945) {
+    hit = null;
+    r.y = 2020;
+  }
+  if (key === "tv:golden boy yali apkini:0" && hit?.id === 44570) {
+    hit = null;
+    r.y = 2022;
+  }
   if ((!hit || hit.miss) && (r.type === "movie" || r.type === "series")) {
     const en = extractName(r.t);
     const media = r.type === "series" ? "tv" : "movie";
@@ -564,6 +582,7 @@ function enKeys(r) {
   add(r.tm && r.tm.on);
   add(latinTitle(r.t));
   if (r.display) add(latinTitle(r.display));
+  out.delete("full hd");
   return out;
 }
 const linkedByEn = new Map();
@@ -583,13 +602,14 @@ for (const z of mergedRows) {
     for (const l of linkedByEn.get(k) || []) {
       if (l === z || gone.has(l) || !l.links.length) continue;
       if (!sameKind(z.type, l.type)) continue;
-      if (z.y && l.y && z.y !== l.y) continue;
+      if (z.y && l.y && z.y !== l.y &&
+          !(k === "true beauty" && z.y === 2021 && l.y === 2020 && z.t.includes("زیبایی حقیقی") && l.t.includes("زیبایی حقیقی"))) continue;
       matches.add(l);
     }
   }
   if (matches.size !== 1) continue;
   const l = [...matches][0];
-  if (z.tm && l.tm && z.tm.id !== l.tm.id) continue;
+  if (z.tm && l.tm && (z.tm.id !== l.tm.id || z.tm.m !== l.tm.m)) continue;
   // Keep the card that carries TMDB metadata; if neither has it, keep the
   // linked card. The other row's links/metadata move over and it is removed.
   const target = z.tm && !l.tm ? z : l;
@@ -599,6 +619,7 @@ for (const z of mergedRows) {
     if (!target[f] && source[f]) target[f] = source[f];
   }
   if (!target.tfa && source.tfa) target.tfa = source.tfa;
+  if (!target.post && source.post) target.post = source.post;
   if (!target.y && source.y) target.y = source.y;
   if (!target.tm && source.tm) target.tm = source.tm;
   if (target.type === "other" && source.type !== "other") target.type = source.type;
@@ -623,6 +644,11 @@ for (const r of mergedRows) {
   r.cur = curate(r.links);
   r.id = r.tm?.id ? r.tm.m + ":" + r.tm.id :
     "local:" + createHash("sha256").update(r.type + "/" + r.t).digest("hex").slice(0,20);
+}
+const reviewed = JSON.parse(fs.readFileSync("reviewed_cards.json", "utf8"));
+const combined = mergeCards(mergedRows, reviewed);
+console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
+for (const r of combined) {
   r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
   const before = prior.get(r.id) || prior.get(r.t) || prior.get([r.tfa, r.t].filter(Boolean).join(" "));
   const grew = before && before[14] != null && r.episodes > before[14];
@@ -632,7 +658,9 @@ for (const r of mergedRows) {
 }
 
 // newest added or updated first, then the rest by release year
-rows = mergedRows.sort((a, b) => (b.updated > 0) - (a.updated > 0) || (b.updated || 0) - (a.updated || 0) || (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
+// Keep unresolved entries in the source files for repair on subsequent runs.
+console.log("pending without links:", combined.filter(r => !r.links.length).length);
+rows = combined.filter(r => r.links.length).sort((a, b) => (b.updated > 0) - (a.updated > 0) || (b.updated || 0) - (a.updated || 0) || (b.y > 0) - (a.y > 0) || b.y - a.y || a.t.localeCompare(b.t, "fa"));
 rows.forEach((r, i) => (r._idx = i));
 
 // ---- category mask per title (genres + region + trending) ----
@@ -727,10 +755,11 @@ function persianTitle(text) {
 }
 function titleEn(r) {
   const tm = r.tm || {};
+  if (tm.m === "movie" && tm.id === 971968 && /^Being Maria\b/i.test(r.t)) return "Being Maria";
   for (const c of [tm.on, r.display, r.t, tm.n]) {
     if (!c || !HAS_LATIN.test(c)) continue;
     const clean = c === tm.on || c === tm.n ? String(c).trim() : latinTitle(c);
-    if (clean) return clean;
+    if (clean && !/^full\s*hd$/i.test(clean)) return clean;
   }
   const fallback = String(tm.on || r.display || r.t || "").trim();
   return HAS_FA.test(fallback) ? "" : fallback;
@@ -879,6 +908,7 @@ const meta = {
   titles: index.length,
   release: edits.release || null,
   restored,
+  pending: combined.length - rows.length,
   missing: index.filter(row=>!row[5]).length,
   links: totalLinks,
   shards: shardNo,

@@ -156,6 +156,7 @@ async function fetchEntries(candidates) {
 }
 
 async function main() {
+  const { hasGap } = await import('./catalog_quality.mjs');
   const entries = fs.existsSync(OUT_JSON) ? JSON.parse(fs.readFileSync(OUT_JSON, 'utf8')) : [];
   const byUrl = new Map(entries.map((e) => [e.url, e]));
   const f2m = fs.existsSync(F2M_JSON) ? JSON.parse(fs.readFileSync(F2M_JSON, 'utf8')) : [];
@@ -164,7 +165,7 @@ async function main() {
     if ((e.downloads || []).some((d) => d && d.url)) f2mHasLinks.add(itemKey(e.url));
   }
 
-  const listing = await loadListing();
+  const listing = process.env.REEL_GAPS_ONLY === '1' ? new Map() : await loadListing();
 
   // Backfill covers for entries saved before images were stored (or whose
   // listing image was added later).
@@ -194,6 +195,11 @@ async function main() {
   }
   console.log(`listing posts: ${listing.size}, pages to fetch: ${candidates.length}, covers backfilled: ${backfilled}`);
 
+  const scheduled = new Set(candidates.map(x => itemKey(x.url)));
+  const repairs = entries.filter(e => e.type === 'series' && !scheduled.has(itemKey(e.url)) &&
+    hasGap(e.downloads));
+  console.log('series with internal episode gaps:', repairs.length);
+  for (const e of repairs) candidates.push({url:urlPath(e.url), repair:true});
   const batch = MAX_NEW > 0 ? candidates.slice(0, MAX_NEW) : candidates;
   const fresh = await fetchEntries(batch);
   if (!fresh.length && !backfilled) {
@@ -202,15 +208,29 @@ async function main() {
   }
   let added = 0;
   let updated = 0;
-  for (const { entry } of fresh) {
+  for (const { item, entry } of fresh) {
     const prev = byUrl.get(entry.url);
+    if (item.repair) {
+      const known = new Set(prev.downloads.map(d => `${d.season}:${d.episode}`));
+      const extra = entry.downloads.filter(d => d.episode > 0 && !known.has(`${d.season}:${d.episode}`));
+      if (extra.length) {
+        prev.downloads.push(...extra);
+        updated++;
+        console.log('recovered episode links:', entry.url, extra.length);
+      }
+      continue;
+    }
     if (!prev) added++;
     else updated++;
     if (prev && !entry.downloads.length && (prev.downloads || []).length) {
       // A temporarily empty page must not wipe already stored links.
-      prev.modified_at = entry.modified_at;
       if (!prev.image && entry.image) prev.image = entry.image;
       continue;
+    }
+    if (prev?.type === 'series') {
+      const present = new Set(entry.downloads.map(d => `${d.season}:${d.episode}:${d.dub}:${d.quality}`));
+      for (const d of prev.downloads)
+        if (!present.has(`${d.season}:${d.episode}:${d.dub}:${d.quality}`)) entry.downloads.push(d);
     }
     byUrl.set(entry.url, entry);
   }

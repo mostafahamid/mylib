@@ -36,6 +36,8 @@ TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun e
 TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun backfill_region.js || true
 TMDB_KEY="${TMDB_KEY:-}" TMDB_PROXY="${TMDB_PROXY-http://127.0.0.1:10808}" bun enrich_trending.js || true
 
+echo "== rotating media health sample =="
+node check_catalog.mjs || echo "Health check unavailable, keeping previous results"
 echo "== rebuild site =="
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   curl -fsS --max-time 25 --max-filesize 12000000 https://app.khouzkhabar.cv/data-index.js -o .tmp-previous.download &&
