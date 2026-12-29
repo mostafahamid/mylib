@@ -53,8 +53,10 @@ for (const n of new Set(index.map(r=>r[6]))) {
       const links = new Map([...(rec.d||[]),...(rec.dub||[])].map(l=>[l[0],l[1]]));
       for (const [u,q,checked] of extra.files) {
         assert.equal(new URL(u).origin,"https://storage.antstg.com");
-        assert.ok(links.get(u)?.startsWith(q),r[0]);
-        assert.equal(links.get(u).includes("تأییدنشده"),!checked);
+        assert.ok(links.has(u),r[0]);
+        assert.ok(links.get(u).startsWith(q),r[0]);
+        assert.equal(links.get(u).includes("ابتدای فایل ویدیویی خوانده شد"),checked===1);
+        assert.equal(links.get(u).includes("دریافت فایل تأیید نشد"),!checked);
       }
       delete streamwide[r[12]];
     }

@@ -696,7 +696,7 @@ for (const r of combined) {
     if (known.has(u)) continue;
     const file = u.split("/").pop();
     const codec = /x265|hevc/i.test(file) ? " x265" : "";
-    const q = quality + codec + (checked ? " · بررسی اولیه شد" : " · تأییدنشده");
+    const q = quality + codec + (checked ? " · ابتدای فایل ویدیویی خوانده شد" : " · دریافت فایل تأیید نشد");
     const link = {u,q,l:"",explicit:true};
     r.links.push(link);
     (isDub(link) ? r.cur.dub : r.cur.main).push(link);
