@@ -19,7 +19,7 @@ if (fs.existsSync(previousFile)) {
     for (const row of JSON.parse(match[1])) if (Array.isArray(row)) prior.set(row[12] || row[0], row);
   } catch { console.warn("Previous publication was incomplete, skipping change history"); }
 }
-import { cacheKey } from "./tmdb_util.js";
+import { cacheKey, extractName, normKey } from "./tmdb_util.js";
 import { zipDirectory } from "./zip_site.js";
 
 // Flat files in site/ (no subfolders): aapt2 on Windows writes asset paths with
@@ -27,6 +27,8 @@ import { zipDirectory } from "./zip_site.js";
 const OUT = "site";
 const PER_SHARD = 150;
 const MAX_MAIN = 3; // download buttons per title
+const HAS_FA = /[\u0600-\u06FF]/;
+const HAS_LATIN = /\p{Script=Latin}/u;
 
 const TYPES = ["فیلم", "سریال", "انیمه", "انیمیشن", "کالکشن", "سایر"];
 
@@ -370,7 +372,33 @@ for (const x of zf) {
   push(c.title, type, links, "", posters[x.url] || "", x.url, x);
 }
 
-// ---- source 3: local movie/series exports on the user's computer ----
+// ---- source 3: f2mreel (posts/series missing from f2mland, refresh_f2mreel.js) ----
+let reelLinks = [];
+try {
+  reelLinks = JSON.parse(fs.readFileSync("f2mreel_links.json", "utf8"));
+} catch (_) {}
+for (const x of reelLinks) {
+  const c = cleanTitle(x.title);
+  if (!c.title) continue;
+  let type = x.type === "movie" || x.type === "series" ? x.type : c.type;
+  if (type === "other" && /\/series\//.test(x.url || "")) type = "series";
+  const links = (x.downloads || []).filter(Boolean).map((d) => {
+    const link = {
+      u: d.url,
+      q: (d.quality || qualityFromUrl(d.url) || "").trim(),
+      l: (d.label || "").trim(),
+      s: 3,
+      d: d.dub ? 1 : 0,
+      h: d.hsub ? 1 : 0,
+    };
+    if (d.season != null) link.season = d.season;
+    if (d.episode != null) link.episode = d.episode;
+    return link;
+  });
+  push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url, x);
+}
+
+// ---- source 4: local movie/series exports on the user's computer ----
 // Written by import_local.js from movies.json / series.json / favorites.json.
 // Entries are overlays: only links the online sources do not already have,
 // reusing the online source's title so they merge into the same card.
@@ -405,15 +433,56 @@ let tmdb = { items: {} };
 try {
   tmdb = JSON.parse(fs.readFileSync("tmdb_cache.json", "utf8"));
 } catch (_) {}
+// Older cache entries were stored under keys built from messy source titles
+// (e.g. "movie:the transporter refueled 2015:2015"). Index the same cache by
+// the title/year TMDB itself reports, so a source with a cleaner title still
+// finds the existing TMDB id and merges into the same card.
+const tmdbByName = new Map();
+for (const hit of Object.values((tmdb && tmdb.items) || {})) {
+  if (!hit || hit.miss || !hit.id || !hit.m) continue;
+  const media = hit.m === "tv" ? "tv" : "movie";
+  const y = Number(hit.y) || 0;
+  for (const name of [hit.on, hit.n]) {
+    const en = extractName(name || "");
+    if (!en) continue;
+    const k = `${media}:${normKey(en)}:${y}`;
+    if (!tmdbByName.has(k)) tmdbByName.set(k, hit);
+  }
+}
 let hits = 0;
 for (const r of rows) {
   const key = cacheKey(r.t, r.type, r.y);
-  const hit = key && tmdb.items && tmdb.items[key];
+  let hit = key && tmdb.items && tmdb.items[key];
+  if ((!hit || hit.miss) && (r.type === "movie" || r.type === "series")) {
+    const en = extractName(r.t);
+    const media = r.type === "series" ? "tv" : "movie";
+    const alt = en && tmdbByName.get(`${media}:${normKey(en)}:${r.y || 0}`);
+    if (alt) hit = alt;
+  }
   if (hit && !hit.miss) {
     r.tm = hit;
     hits++;
     if (!r.y && hit.y) r.y = hit.y;
   }
+}
+// Rows from older sources sometimes missed the cache key even though another
+// row already resolved the same English title/year to a TMDB id. Let them
+// inherit that id so both rows merge into one card (only when unambiguous).
+const tmdbByRow = new Map();
+for (const r of rows) {
+  if (!r.tm) continue;
+  const en = latinTitle(r.t);
+  if (!en) continue;
+  const k = `${r.tm.m}:${normKey(en)}:${r.y || 0}`;
+  if (!tmdbByRow.has(k)) tmdbByRow.set(k, r.tm);
+  else if (tmdbByRow.get(k) && tmdbByRow.get(k).id !== r.tm.id) tmdbByRow.set(k, null);
+}
+for (const r of rows) {
+  if (r.tm || (r.type !== "movie" && r.type !== "series")) continue;
+  const en = latinTitle(r.t);
+  const media = r.type === "series" ? "tv" : "movie";
+  const alt = en && tmdbByRow.get(`${media}:${normKey(en)}:${r.y || 0}`);
+  if (alt) { r.tm = alt; hits++; }
 }
 if (hits) console.log("tmdb matches:", hits, "/", rows.length);
 
@@ -521,8 +590,6 @@ for (const f of fs.readdirSync(OUT)) {
 fs.rmSync(path.join(OUT, "data"), { recursive: true, force: true });
 
 // Card title: add the source Persian name when the page title is Latin only.
-const HAS_FA = /[\u0600-\u06FF]/;
-const HAS_LATIN = /\p{Script=Latin}/u;
 const displayTitle = (r) => r.display || (!r.tfa || HAS_FA.test(r.t) ? r.t : `${r.tfa} ${r.t}`);
 
 // Keep the English and Persian names apart so the UI can show them on two lines.

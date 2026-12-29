@@ -49,7 +49,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in site f2mland_links.json zardfilm_links.json f2mland_links.txt zardfilm_links.txt \
+          for f in site f2mland_links.json zardfilm_links.json f2mreel_links.json f2mland_links.txt zardfilm_links.txt \
             f2mland_checkpoint.json zardfilm_checkpoint.json posters.json posters_manual.json \
             tmdb_cache.json story_lookup.json trending.json catalog_edits.json link_matches.json \
             catalog_details.json previews.json preview_checks.json stories_fa.json; do

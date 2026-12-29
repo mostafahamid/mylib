@@ -25,6 +25,9 @@ bun repair_zardfilm.js || true
 echo "== quick update (new titles + dub/hardsub/imdb tags) =="
 bun refresh_f2mland.js || true
 
+echo "== quick update: f2mreel titles/series not in f2mland =="
+bun refresh_f2mreel.js || true
+
 echo "== covers for titles TMDB does not have =="
 POSTER_FETCH_MAX="${POSTER_FETCH_MAX:-200}" bun enrich_posters.js || true
 
