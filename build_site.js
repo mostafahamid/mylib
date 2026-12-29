@@ -213,8 +213,11 @@ function buildSeasons(links) {
     for (const [ep, arr] of [...eps].sort((a, b) => a[0] - b[0])) {
       const byQ = new Map();
       for (const l of arr) {
-        // keep every distinct quality (1080p and 1080p HQ are different files)
-        const key = `${qLabel(l)}|${subType(l)}|${isDub(l) ? 1 : 0}`;
+        // keep every distinct quality (1080p and 1080p HQ are different files);
+        // dubbed links have no sub type, so f2mland's title-wide hard-sub flag
+        // does not create a second dubbed copy next to the real dub link
+        const dubFlag = isDub(l) ? 1 : 0;
+        const key = `${qLabel(l)}|${dubFlag ? "dub" : subType(l)}|${dubFlag}`;
         const prev = byQ.get(key);
         if (!prev || String(l.u).length < String(prev.u).length) byQ.set(key, l);
       }
@@ -332,6 +335,18 @@ function push(title, type, links, tfa, img, source, metadata = {}) {
   }
 }
 
+// f2mland and f2mreel use the same URL keys (/<id>/slug/ and /series/slug/).
+// Map key -> title of the card f2mland already created, so an f2mreel entry
+// for the same page adds its extra episode links to that card instead of
+// creating a second card under a slightly different English title.
+function sourceKey(u) {
+  const p = String(u || "").replace(/^https?:\/\/[^/]+/i, "").split(/[?#]/)[0];
+  const num = p.match(/^\/(\d+)\//);
+  if (num) return num[1];
+  return p.replace(/\/+$/, "").toLowerCase();
+}
+const f2mTitleByKey = new Map();
+
 // ---- source 1: f2mland ----
 const f2m = JSON.parse(fs.readFileSync("f2mland_links.json", "utf8"));
 for (const x of f2m) {
@@ -346,6 +361,13 @@ for (const x of f2m) {
     .map((d) => ({ u: d.url, q: (d.quality || "").trim(), l: (d.label || "").trim(), s: 0, ...tag }));
   // Persian name from the source, used only when the page title has no Persian
   push(c.title, type, links, String(x.title_fa || "").trim(), posters[x.url] || "", x.url, x);
+  const sk = sourceKey(x.url);
+  if (sk) {
+    const prev = f2mTitleByKey.get(sk);
+    const has = links.length > 0;
+    // keep the raw f2mland title: f2mreel cleans it the same way source 1 did
+    if (!prev || (!prev.has && has)) f2mTitleByKey.set(sk, { title: x.title, type, has });
+  }
 }
 
 // ---- source 2: zardfilm ----
@@ -378,9 +400,11 @@ try {
   reelLinks = JSON.parse(fs.readFileSync("f2mreel_links.json", "utf8"));
 } catch (_) {}
 for (const x of reelLinks) {
-  const c = cleanTitle(x.title);
+  // Reuse the f2mland card's title when this page is already in f2mland.
+  const mapped = f2mTitleByKey.get(sourceKey(x.url));
+  const c = cleanTitle(mapped ? mapped.title : x.title);
   if (!c.title) continue;
-  let type = x.type === "movie" || x.type === "series" ? x.type : c.type;
+  let type = mapped ? mapped.type : (x.type === "movie" || x.type === "series" ? x.type : c.type);
   if (type === "other" && /\/series\//.test(x.url || "")) type = "series";
   const links = (x.downloads || []).filter(Boolean).map((d) => {
     const link = {
@@ -395,6 +419,9 @@ for (const x of reelLinks) {
     if (d.episode != null) link.episode = d.episode;
     return link;
   });
+  // Pages that currently have no download links are stored too (so they are
+  // not re-fetched), but they must not create empty cards here.
+  if (!links.length) continue;
   push(c.title, type, links, String(x.title_fa || "").trim(), x.image || posters[x.url] || "", x.url, x);
 }
 

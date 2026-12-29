@@ -1,7 +1,11 @@
 // Incremental scraper for f2mreel.top.
-// Uses the same quick-search API as f2mland.top, adds posts/series whose page
-// is not covered by f2mland_links.json (or is there without any links), and
-// stores them in f2mreel_links.json. Series pages keep their per-episode links.
+// Uses the same quick-search API as f2mland.top and stores pages in
+// f2mreel_links.json:
+// - every series page (f2mland often has only the first episodes, while the
+//   f2mreel page lists all released episodes with dub/sub options);
+// - movie pages that are missing from f2mland (or have no links there).
+// Pages are re-fetched when the listing's modified_at changes, so new episodes
+// of an already stored series are picked up on the next run.
 //
 // Run: bun refresh_f2mreel.js
 const fs = require('fs');
@@ -12,9 +16,9 @@ const BASE = 'https://www.f2mreel.top';
 const OUT_JSON = 'f2mreel_links.json';
 const F2M_JSON = 'f2mland_links.json';
 const LIMIT = Number(process.env.REEL_LIMIT || 1000);
-const CONCURRENCY = Number(process.env.REEL_CONCURRENCY || 6);
+const CONCURRENCY = Number(process.env.REEL_CONCURRENCY || 8);
 const YEARS_BACK = Number(process.env.REEL_YEARS || 60);
-const MAX_NEW = Number(process.env.REEL_MAX_NEW || 250);
+const MAX_NEW = Number(process.env.REEL_MAX_NEW || 0); // 0 = no cap
 const SORTS = ['release_date%3Adesc', 'modified_at%3Adesc'];
 
 function urlPath(url) {
@@ -30,6 +34,10 @@ function itemKey(url) {
 
 function isPostUrl(url) {
   return /^\/(\d+|series)\//.test(urlPath(url));
+}
+
+function isSeriesPath(url) {
+  return urlPath(url).startsWith('/series/');
 }
 
 async function fetchListing(items, query, sort) {
@@ -99,9 +107,8 @@ function titleOf(item, type) {
 }
 
 function makeEntry(item, html) {
-  const type = urlPath(item.url).startsWith('/series/') ? 'series' : 'movie';
+  const type = isSeriesPath(item.url) ? 'series' : 'movie';
   const found = extractReelDownloads(html);
-  if (!found.downloads.length) return null;
   const imdb = /^tt\d+$/.test(String(item.imdb_id || '')) ? String(item.imdb_id) : '';
   return {
     url: BASE + urlPath(item.url),
@@ -113,14 +120,19 @@ function makeEntry(item, html) {
     title_fa: cleanText(item.title_fa),
     year: Number(item.year) || 0,
     image: imageOf(item),
+    modified_at: Number(item.modified_at) || 0,
     type,
     error: null,
   };
 }
 
+// Returns [{ item, entry }] for pages that downloaded and parsed. A page with
+// no download links still returns an entry with downloads: [] so it is stored
+// (and not retried until modified_at changes); failed requests are left out.
 async function fetchEntries(candidates) {
   const out = [];
   let i = 0;
+  let done = 0;
   async function worker() {
     while (true) {
       const idx = i++;
@@ -130,14 +142,13 @@ async function fetchEntries(candidates) {
       try {
         const html = await fetchText(url, 3);
         const entry = makeEntry(item, html);
-        if (!entry) {
-          console.log(`skip (no links): ${url}`);
-          continue;
-        }
-        out.push(entry);
+        if (!entry.downloads.length) console.log(`no links: ${url}`);
+        out.push({ item, entry });
       } catch (e) {
         console.log(`skip (${e.message}): ${url}`);
       }
+      done++;
+      if (done % 100 === 0) console.log(`progress: ${done}/${candidates.length}`);
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
@@ -168,23 +179,45 @@ async function main() {
   const candidates = [];
   for (const item of listing.values()) {
     const key = itemKey(item.url);
-    if (f2mHasLinks.has(key)) continue; // already in the main source with links
     const url = BASE + urlPath(item.url);
-    if (byUrl.has(url)) continue;
-    candidates.push(item);
+    const existing = byUrl.get(url);
+    const modified = Number(item.modified_at) || 0;
+    const stale = !existing || (Number(existing.modified_at) || 0) !== modified;
+    if (!stale) continue;
+    if (isSeriesPath(item.url)) {
+      // Always keep series pages up to date: new episodes arrive as updates.
+      candidates.push(item);
+    } else if (!f2mHasLinks.has(key) || existing) {
+      // Movies: fill gaps in f2mland, and refresh movies this source tracks.
+      candidates.push(item);
+    }
   }
-  console.log(`listing posts: ${listing.size}, new pages to fetch: ${candidates.length}, covers backfilled: ${backfilled}`);
+  console.log(`listing posts: ${listing.size}, pages to fetch: ${candidates.length}, covers backfilled: ${backfilled}`);
 
-  const fresh = await fetchEntries(candidates.slice(0, MAX_NEW));
+  const batch = MAX_NEW > 0 ? candidates.slice(0, MAX_NEW) : candidates;
+  const fresh = await fetchEntries(batch);
   if (!fresh.length && !backfilled) {
     console.log('nothing new, data unchanged');
     return;
   }
-  for (const e of fresh) byUrl.set(e.url, e);
+  let added = 0;
+  let updated = 0;
+  for (const { entry } of fresh) {
+    const prev = byUrl.get(entry.url);
+    if (!prev) added++;
+    else updated++;
+    if (prev && !entry.downloads.length && (prev.downloads || []).length) {
+      // A temporarily empty page must not wipe already stored links.
+      prev.modified_at = entry.modified_at;
+      if (!prev.image && entry.image) prev.image = entry.image;
+      continue;
+    }
+    byUrl.set(entry.url, entry);
+  }
   const merged = [...byUrl.values()].sort((a, b) => a.url.localeCompare(b.url));
   fs.writeFileSync(OUT_JSON, JSON.stringify(merged, null, 2));
   const links = merged.reduce((n, e) => n + (e.downloads || []).length, 0);
-  console.log(`added: ${fresh.length}, entries: ${merged.length}, links: ${links}, images: ${merged.filter((e) => e.image).length}`);
+  console.log(`added: ${added}, updated: ${updated}, entries: ${merged.length}, links: ${links}, images: ${merged.filter((e) => e.image).length}`);
 }
 
 main().catch((e) => {
