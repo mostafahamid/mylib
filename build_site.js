@@ -686,6 +686,24 @@ for (const [pathname, imdb, id, ...duplicates] of reelMatches) {
   restoredPages++;
 }
 const combined = mergeCards(prepared,aliases,approved);
+// Keep every reviewed encode, even when two files have the same resolution.
+const streamwide = JSON.parse(fs.readFileSync("streamwide_links.json","utf8"));
+for (const r of combined) {
+  const entry = streamwide[r.id];
+  if (!entry || !archive.has(r.id) || r.cur.episodic || Number(r.y || r.tm?.y) !== entry.year) continue;
+  const known = new Set(r.links.map(l=>l.u));
+  for (const [u,quality,checked] of entry.files) {
+    if (known.has(u)) continue;
+    const file = u.split("/").pop();
+    const codec = /x265|hevc/i.test(file) ? " x265" : "";
+    const q = quality + codec + (checked ? " · بررسی اولیه شد" : " · تأییدنشده");
+    const link = {u,q,l:"",explicit:true};
+    r.links.push(link);
+    (isDub(link) ? r.cur.dub : r.cur.main).push(link);
+    known.add(u);
+  }
+  if (!r.cur.main.length && r.cur.dub.length) r.cur.main.push(r.cur.dub[0]);
+}
 console.log("Restored from verified Reel pages:", restoredPages);
 console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
 for (const r of combined) {

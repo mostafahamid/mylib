@@ -28,6 +28,7 @@ for (const file of files) {
 }
 const index = JSON.parse(fs.readFileSync("site/data-index.js","utf8").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
 const archive = new Set(JSON.parse(fs.readFileSync("archive_ids.json","utf8")));
+const streamwide = JSON.parse(fs.readFileSync("streamwide_links.json","utf8"));
 const pages = JSON.parse(fs.readFileSync("reel_restored.json","utf8"));
 const restored = new Map(matches.filter(([path])=>pages[path]).map(([path,,id])=>[id,pages[path]]));
 const accounted = new Set(index.map(r=>r[12]));
@@ -46,6 +47,17 @@ for (const n of new Set(index.map(r=>r[6]))) {
     const r=index[count++];
     assert.equal(r[6],n);
     assert.ok(r[7],r[0]);
+    const extra = streamwide[r[12]];
+    if (extra) {
+      assert.equal(r[1],extra.year);
+      const links = new Map([...(rec.d||[]),...(rec.dub||[])].map(l=>[l[0],l[1]]));
+      for (const [u,q,checked] of extra.files) {
+        assert.equal(new URL(u).origin,"https://storage.antstg.com");
+        assert.ok(links.get(u)?.startsWith(q),r[0]);
+        assert.equal(links.get(u).includes("تأییدنشده"),!checked);
+      }
+      delete streamwide[r[12]];
+    }
     const page = restored.get(r[12]);
     if (page) {
       assert.equal(r[7],page.image);
@@ -63,6 +75,7 @@ for (const n of new Set(index.map(r=>r[6]))) {
   }
 }
 assert.equal(count,index.length);
+assert.deepEqual(Object.keys(streamwide),[]);
 const lost=[...old].filter(u=>!current.has(u));
 console.log({titles:count,previousURLs:old.size,currentURLs:current.size,lost:lost.length});
 assert.deepEqual(lost.slice(0,5),[]);
