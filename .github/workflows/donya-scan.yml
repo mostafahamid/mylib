@@ -1,0 +1,57 @@
+name: Donya cloud scan
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/donya-scan.yml"
+      - "donya-scan/collect.mjs"
+      - "donya-scan/web.mjs"
+      - "donya-scan/pending.mjs"
+  schedule:
+    - cron: "23 */4 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: donya-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: donya-scan/package-lock.json
+      - name: Install scanner dependency
+        run: npm ci --prefix donya-scan
+      - name: Resume scan and save progress
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          deadline=$(( $(date +%s) + 5*3600 ))
+          while [ "$(node donya-scan/pending.mjs)" -gt 0 ] && [ "$(date +%s)" -lt "$deadline" ]; do
+            node donya-scan/collect.mjs 900 || true
+            git add donya-scan/pages.ndjson
+            if ! git diff --cached --quiet; then
+              git commit -m "Update Donya scan progress [skip ci]"
+              git pull --rebase --autostash origin main
+              git push origin HEAD:main
+            fi
+            left=$(node donya-scan/pending.mjs)
+            echo "Remaining pages: $left"
+            if [ "$left" -gt 0 ]; then sleep 20; fi
+          done
+      - name: Show remaining pages
+        if: always()
+        run: node donya-scan/pending.mjs
