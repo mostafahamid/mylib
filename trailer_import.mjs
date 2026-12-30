@@ -19,15 +19,43 @@ export function exactPreview(row,entry) {
     return titles.has(normalize(slug));
   });
 }
-export function directMatch(row,src,page,year) {
+function seriesClip(row,title,src,page,year,file,media){
+  // A series trailer without a year in its filename must be cross-linked from
+  // two year-specific pages, including the actual VideoObject for this MP4.
+  if(!row[12]?.startsWith("tv:") || normalize(row[15])!==title || title.length<4 ||
+     media?.["@type"]!=="TVSeries" || media.url!==page || media.dateCreated!==String(year) ||
+     normalize(media.alternateName)!==title)return false;
+  const video=media.video;
+  const url=`https://www.doostihaa.com/video/${page.split("/").pop().slice(0,-5)}/`;
+  if(media.subjectOf?.url!==url || video?.["@type"]!=="VideoObject" ||
+     video.url!==url || video.contentUrl!==src || typeof video.name!=="string" ||
+     !Number.isFinite(media.seconds) || media.seconds<10 || media.seconds>300)return false;
+  const dated=new RegExp(`\\b${year}\\b`);
+  if(!dated.test(video.name)||normalize(video.name.replace(dated,""))!==title)return false;
+  const suffix=/\.(?:(?:TV\.)?Series\.|Official\.|S01\.|Season\.1\.|Seasons\.1-\d{1,2}\.)?Trailer$/i;
+  return suffix.test(file) && normalize(file.replace(suffix,""))===title;
+}
+export function directMatch(row,src,page,year,media) {
   if (row[1]!==year || !Number.isInteger(year) || year<1900 || year>2099) return false;
   const slug = new RegExp(`^https://www\\.doostihaa\\.com/post/\\d+/\\d+/\\d+/([a-z0-9-]+)-${year}(?:-((?:19|20)\\d{2}))?\\.html$`,"i").exec(page);
-  const file = /^https:\/\/dl\.irdanlod\.top\/Teaser\/([a-z0-9._-]+)\.mp4$/i.exec(src);
+  const file = /^https:\/\/dl\.irdanlod\.top\/Teaser\/([a-z0-9._-]+(?:%20\d{4}\.(?:teaser|trailer))?)\.mp4$/i.exec(src);
   if (!slug || !file) return false;
   if (slug[2] && (!row[12]?.startsWith("tv:") || +slug[2]<year)) return false;
   const title=normalize(slug[1]);
+  if(media?.video)return seriesClip(row,title,src,page,year,file[1],media);
+  // Require the source page's structured metadata for alternate filename formats.
+  const escaped=file[1].includes("%20");
+  const official=/\.official\.trailer$/i.test(file[1]);
+  if(escaped||official){
+    const type=row[12]?.startsWith("tv:")?"TVSeries":"Movie";
+    if(!media || media.url!==page || media["@type"]!==type ||
+       media.dateCreated!==String(year) || normalize(media.alternateName)!==title ||
+       (escaped && !new RegExp(`%20${year}\\.(?:trailer|teaser)$`,"i").test(file[1])) ||
+       (type==="Movie" && (row[14] || row[2]===1)))return false;
+  }
   return title.length>=3 && names(row).has(title) &&
-    new RegExp(`^${title}${year}(?:teaser|trailer)(?:1|720p|1080p)?$`).test(normalize(file[1]));
+    new RegExp(`^${title}${year}(?:teaser|trailer)(?:1|720p|1080p)?$`).test(
+      normalize(file[1].replace("%20"," ").replace(/\.official\.trailer$/i,".trailer")));
 }
 function importFiles(files) {
   const read = path=>JSON.parse(fs.readFileSync(path,"utf8"));
@@ -58,11 +86,11 @@ function importFiles(files) {
     lines.pop();
     for(const line of lines){
       if(added+mp4>=limit)break;
-      const [id,src,page,year]=JSON.parse(line);
+      const [id,src,page,year,media]=JSON.parse(line);
       const row=catalog.get(id);
       if(!src||!row||!fresh.has(id)||direct[id]||apple[id])continue;
       if(page){
-        if(!directMatch(row,src,page,year)){rejected++;continue}
+        if(!directMatch(row,src,page,year,media)){rejected++;continue}
         if(!direct[id]){direct[id]={year,src,page};mp4++}
       }else if(!apple[id]){
         const entry=index[id];
