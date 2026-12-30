@@ -83,11 +83,17 @@ export function matchesSource(row,src,page,year,proof) {
   if(tv?!["TVSeason","TVSeries"].includes(proof.kind):proof.kind!=="Movie"||row[14]>0||row[2]===1)return false;
   if(proof.source==="filmr")return proof.embedded===true&&file===proof.imdb&&info.year===year;
   const base=decodeURIComponent(file);
-  if(!/[._ -](?:trailer|teaser)$/i.test(base))return false;
+  const withYear=new RegExp(`[._ -]${year}$`);
+  // Some films use just Title + Year inside the /trailer/ directory. The
+  // VideoObject and the HTML player must explicitly agree on this exact URL.
+  if(!/[._ -](?:trailer|teaser)$/i.test(base)){
+    return !tv&&proof.embedded===true&&withYear.test(base)&&nameKey(base.replace(withYear,""))===info.title;
+  }
   const stem=base.replace(/[._ -](?:trailer|teaser)$/i,"").replace(/[._ -]official$/i,"");
-  const title=tv?stem.replace(/[._ -](?:s(?:eason)?[._ -]?0?[1-9]\d?)$/i,""):stem;
-  return (proof.embedded===true||info.year===year)&&
-    nameKey(title.replace(new RegExp(`[._ -]${year}$`),""))===info.title;
+  const title=tv?stem.replace(/[._ -](?:series|s(?:eason)?[._ -]?0?[1-9]\d?)$/i,""):stem;
+  if(nameKey(title.replace(withYear,""))===info.title)return proof.embedded===true||info.year===year;
+  const parts=title.trim().replace(/\s+-$/,"").split(/\s+-\s+/);
+  return proof.embedded===true&&parts.length===2&&parts.every(p=>nameKey(p)===info.title);
 }
 
 export function validSourceClip(row,src,page,year,proof) {

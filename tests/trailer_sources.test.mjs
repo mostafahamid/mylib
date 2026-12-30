@@ -27,8 +27,22 @@ test("UPTV requires a matching title, page, type, year and playable trailer",()=
   assert.ok(!pageTitle("uptv",page+"?redirect=1"));
   const cdn="https://sr2-3.pishtazmovie.ir/a/uptv/dl1/trailer/Blue%20Garden-Trailer.mp4";
   assert.equal(trailerRedirect("uptv",src,cdn),cdn);
-  for(const bad of [cdn.replace("https:","http:"),cdn.replace("sr2-3.","evil." ).replace(".ir/",".ir.invalid/"),cdn.replace("Blue","Red")])
+  for(const bad of [cdn.replace("https:","http:"),cdn.replace(".ir/",".ir.invalid/"),cdn.replace("Blue","Red")])
     assert.equal(trailerRedirect("uptv",src,bad),null);
+});
+
+test("UPTV filename variants need exact title and structured trailer evidence",()=>{
+  const proof=trailerMetadata("uptv",page,ld(movie)+`<video src="${src}"></video>`);
+  const check=(name,embedded=true)=>{
+    const url=`https://trailer.uptv.ir/trailer/${name}.mp4`;
+    return directMatch(row,url,page,2021,{...proof,...clip,embedded,src:url});
+  };
+  assert.ok(check("Blue%20Garden%202021"));
+  assert.ok(check("Blue-Garden%20-%20Blue-Garden%20Official%20Trailer"));
+  assert.ok(!check("Blue%20Garden%202021",false));
+  assert.ok(!check("Blue-Garden-2020"));
+  assert.ok(!check("Blue-Garden-S01E01-2021"));
+  assert.ok(!check("Blue-Garden%20-%20Blue-Sky%20Official%20Trailer"));
 });
 
 test("Filmr requires agreement between IMDb, VideoObject, Open Graph and the player",()=>{

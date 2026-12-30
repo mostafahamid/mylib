@@ -88,7 +88,8 @@ for(const n of new Set(rows.map(r=>r[6]))){
 for(const file of [output,path.join(out,"trailer-results.ndjson")]){
   for(const [id,url] of lines(file))if(url){skip.add(id);used.add(url)}
 }
-const checked=new Set(lines(journal).filter(x=>x[2]!=="error").map(x=>x[1]));
+const variants=process.argv.includes("--review-variants");
+const last=new Map(lines(journal).map(([,page,status])=>[page,status]));
 const titles=new Map(),dated=new Map();
 const insert=(map,k,v)=>map.set(k,map.has(k)&&map.get(k)!==v?null:v);
 for(const r of rows){
@@ -109,7 +110,8 @@ for(const file of ["f2mreel_links.json","f2mland_links.json"]){
 }
 const jobs=[];
 for(const page of new Set(await pages())){
-  if(!page.startsWith(home)||checked.has(page))continue;
+  if(!page.startsWith(home))continue;
+  if(variants?last.get(page)!=="mismatch":last.has(page)&&last.get(page)!=="error")continue;
   const info=pageTitle(source,page);
   if(!info||(!info.year&&source==="filmr"))continue;
   const row=info.year?dated.get(`${info.title}:${info.year}`):titles.get(info.title);
@@ -151,7 +153,8 @@ async function worker(){
       if(++errors<4)console.log(job.row[12],e.cause?.code||e.message);
       if(++streak>=8)stopped=true;
     }
-    fs.appendFileSync(journal,JSON.stringify([job.row[12],job.page,status])+"\n");
+    const recorded=variants&&status==="mismatch"?"unconfirmed":status;
+    fs.appendFileSync(journal,JSON.stringify([job.row[12],job.page,recorded])+"\n");
     summary[status]=(summary[status]||0)+1;
   }
 }
