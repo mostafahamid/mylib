@@ -18,7 +18,7 @@ export function slugOf(page) {
   }catch{return ""}
 }
 export async function visit(run){
-  const browser=await chromium.launch({channel:"chrome",headless:true});
+  const browser=await chromium.launch({channel:"chrome",headless:process.env.DONYA_HEADLESS!=="0",ignoreDefaultArgs:["--enable-automation"],args:["--disable-blink-features=AutomationControlled"]});
   try{
     const tab=await browser.newPage({acceptDownloads:false});
     let first;
