@@ -757,11 +757,14 @@ for (const r of rows) {
 
 if (Number(process.env.PREVIEW_LIMIT) > 0) await refreshPreviews(rows,Number(process.env.PREVIEW_LIMIT));
 const previews = JSON.parse(fs.readFileSync("previews.json","utf8"));
+const directPreviews = JSON.parse(fs.readFileSync("direct_previews.json","utf8"));
 const previewIndex = JSON.parse(fs.readFileSync("preview-index.json","utf8"));
 const details = await collectDetails(rows, trending);
 const persian = fs.existsSync("stories_fa.json") ? JSON.parse(fs.readFileSync("stories_fa.json","utf8")) : {};
 for (const row of rows) {
   if (previewIndex[row.id]?.[0] === row.y && previews[row.id]) row.preview = previews[row.id];
+  const direct = directPreviews[row.id];
+  if (direct && direct.year === row.y && !row.trailer) row.trailer = direct.src;
   if (!row.summary && details[row.id]?.overview) row.summary = details[row.id].overview;
 }
 await fillStories(rows,persian);

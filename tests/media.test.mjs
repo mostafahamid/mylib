@@ -111,7 +111,7 @@ test("saved title details survive offline builds and preserve a curated summary"
 });
 
 test("home teasers reference their own title, artwork, year and playlist", () => {
-  const lines = readFileSync(new URL("../site/data-index.js",import.meta.url),"utf8").trim().split("\n");
+  const lines = readFileSync(new URL("../site/data-index.js",import.meta.url),"utf8").trim().split(/\r?\n/);
   const get = key => JSON.parse(lines.find(line => line.startsWith("window.LIB_"+key+"=")).split(/^[^=]*=/)[1].slice(0,-1));
   const rows = get("INDEX");
   const featured = get("FEATURED");
@@ -135,6 +135,23 @@ test("home teasers reference their own title, artwork, year and playlist", () =>
 });
 
 import {runInNewContext} from "node:vm";
+import {directMatch,exactPreview} from "../trailer_import.mjs";
+
+test("trailer imports reject other titles, years, formats, and full episodes",()=>{
+  const row=["سیاره سبز The Green Planet 2022",2022];
+  row[12]="tv:123";
+  row[15]="The Green Planet";
+  const page="https://www.doostihaa.com/post/1400/10/30/the-green-planet-2022.html";
+  const src="https://dl.irdanlod.top/Teaser/The.Green.Planet.2022.Trailer.mp4";
+  assert.ok(directMatch(row,src,page,2022));
+  assert.ok(!directMatch(row,src.replace("Trailer","S01E01"),page,2022));
+  assert.ok(!directMatch(row,src.replace("Green","Blue"),page,2022));
+  assert.ok(!directMatch(row,src,page.replace("2022","2020"),2022));
+  assert.ok(!directMatch(row,src.replace("dl.","other."),page,2022));
+  assert.ok(exactPreview(row,[2022,[["show/the-green-planet","abc"]]]));
+  assert.ok(!exactPreview(row,[2022,[["movie/the-green-planet","abc"]]]));
+  assert.ok(!exactPreview(row,[2022,[["show/the-green-planet","abc"],["show/planet","def"]]]));
+});
 
 test("the selected dubbed MP4 download remains playable without a file extension", () => {
   const window = {};

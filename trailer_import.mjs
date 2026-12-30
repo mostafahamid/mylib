@@ -1,0 +1,69 @@
+// Import checked public trailer URLs, never a download or a search result page.
+import fs from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const normalize = s => String(s || "").normalize("NFKD").replace(/\p{M}/gu,"")
+  .toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]/g,"");
+function names(row) {
+  const display = row[0].replace(/\b(?:19|20)\d{2}\b/g,"");
+  return new Set([row[15], display, row[17]].filter(s=>typeof s==="string")
+    .map(normalize).filter(Boolean));
+}
+export function exactPreview(row,entry) {
+  if (!entry || !row[1] || entry[0] !== row[1] || !entry[1].length) return false;
+  const titles = names(row);
+  return entry[1].every(([path])=>{
+    const [type,slug] = path.split("/");
+    if (row[12].startsWith("tv:") && type!=="show") return false;
+    if (row[12].startsWith("movie:") && type!=="movie") return false;
+    return titles.has(normalize(slug));
+  });
+}
+export function directMatch(row,src,page,year) {
+  if (row[1]!==year || !(year>0)) return false;
+  const slug = /^https:\/\/www\.doostihaa\.com\/post\/\d+\/\d+\/\d+\/([a-z0-9-]+)-(\d{4})\.html$/i.exec(page);
+  const file = /^https:\/\/dl\.irdanlod\.top\/Teaser\/([a-z0-9._-]+)\.mp4$/i.exec(src);
+  if (!slug || !file || +slug[2]!==year) return false;
+  const title=normalize(slug[1]);
+  return title.length>=3 && names(row).has(title) &&
+    new RegExp(`^${title}${year}(?:teaser|trailer)(?:1|720p|1080p)?$`).test(normalize(file[1]));
+}
+function importFiles(files) {
+  const read = path=>JSON.parse(fs.readFileSync(path,"utf8"));
+  const apple=read("previews.json"), direct=read("direct_previews.json"), index=read("preview-index.json");
+  const rows=JSON.parse(fs.readFileSync("site/data-index.js","utf8").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
+  const catalog=new Map(rows.map(row=>[row[12],row]));
+  const claimed=new Map();
+  for (const [id,[year,choices]] of Object.entries(index)) {
+    for (const [,code] of choices) {
+      const key=year+":"+code;
+      if (!claimed.has(key)) claimed.set(key,new Set());
+      if(catalog.has(id)) claimed.get(key).add(id);
+    }
+  }
+  let added=0,mp4=0,rejected=0;
+  for(const path of files) {
+    const lines=fs.readFileSync(path,"utf8").split("\n");
+    if(lines.pop()!=="") throw Error("Incomplete input: "+path);
+    for(const line of lines){
+      const [id,src,page,year]=JSON.parse(line);
+      const row=catalog.get(id);
+      if(!src||!row)continue;
+      if(page){
+        if(!directMatch(row,src,page,year)){rejected++;continue}
+        if(!direct[id]){direct[id]={year,src,page};mp4++}
+      }else if(!apple[id]){
+        const entry=index[id];
+        if(!exactPreview(row,entry)||entry[1].some(([,code])=>claimed.get(row[1]+":"+code).size>1)||
+           !/^https:\/\/play-edge\.itunes\.apple\.com\/WebObjects\/MZPlayLocal\.woa\/hls\/(?:subscription\/)?playlist\.m3u8\?[^\s#]+$/.test(src)){
+          rejected++;continue;
+        }
+        apple[id]=src;added++;
+      }
+    }
+  }
+  if(added) fs.writeFileSync("previews.json",JSON.stringify(apple,null,2));
+  if(mp4) fs.writeFileSync("direct_previews.json",JSON.stringify(direct,null,2)+"\n");
+  console.log({added,mp4,rejected});
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) importFiles(process.argv.slice(2));
