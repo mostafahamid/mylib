@@ -78,3 +78,4 @@ for(let round=1;round<=80&&!stopped&&budget>0;round++){
   if(!stopped)await delay(5000);
 }
 console.log({stats,errors,stopped,remaining:pages.filter(p=>!doneSet().has(p.page)).length,processed,seconds:Math.round((Date.now()-started)/1000)});
+process.exit(0);
