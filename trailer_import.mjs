@@ -41,14 +41,25 @@ function importFiles(files) {
       if(catalog.has(id)) claimed.get(key).add(id);
     }
   }
+  const limit=Number(process.env.TRAILER_BATCH || Infinity);
+  const fresh=new Set();
+  for (const n of new Set(rows.map(r=>r[6]))) {
+    const text=fs.readFileSync(`site/shards-${n}.js`,"utf8");
+    const {start,recs}=JSON.parse(text.slice(text.indexOf("{"),text.lastIndexOf("}")+1));
+    recs.forEach((rec,j)=>{
+      if (!rec.preview && !rec.trailer) fresh.add(rows[start+j][12]);
+    });
+  }
   let added=0,mp4=0,rejected=0;
   for(const path of files) {
     const lines=fs.readFileSync(path,"utf8").split("\n");
-    if(lines.pop()!=="") throw Error("Incomplete input: "+path);
+    // A producer can still be writing the final line. Read it on the next import.
+    lines.pop();
     for(const line of lines){
+      if(added+mp4>=limit)break;
       const [id,src,page,year]=JSON.parse(line);
       const row=catalog.get(id);
-      if(!src||!row)continue;
+      if(!src||!row||!fresh.has(id)||direct[id]||apple[id])continue;
       if(page){
         if(!directMatch(row,src,page,year)){rejected++;continue}
         if(!direct[id]){direct[id]={year,src,page};mp4++}
@@ -62,8 +73,12 @@ function importFiles(files) {
       }
     }
   }
+  if(added+mp4<Number(process.env.TRAILER_MIN || 0)) {
+    console.log(JSON.stringify({pending:added+mp4}));
+    return;
+  }
   if(added) fs.writeFileSync("previews.json",JSON.stringify(apple,null,2));
   if(mp4) fs.writeFileSync("direct_previews.json",JSON.stringify(direct,null,2)+"\n");
-  console.log({added,mp4,rejected});
+  console.log(JSON.stringify({added,mp4,rejected}));
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) importFiles(process.argv.slice(2));
