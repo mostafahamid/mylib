@@ -10,6 +10,7 @@ import { collectDetails, describe } from "./catalog_details.mjs";
 
 import { recoverLinks, matchSource } from "./recover_links.mjs";
 import { extraEpisodes, mergeCards } from "./catalog_quality.mjs";
+import { attachFiles } from "./donya_catalog.mjs";
 import { matches as reelMatches } from "./reel_restore.mjs";
 import { health, unavailable } from "./check_catalog.mjs";
 const missingFile = unavailable(health());
@@ -293,7 +294,7 @@ function curate(rawLinks) {
   return { episodic: false, main, dub, alt };
 }
 
-const ser = (l) => [l.u, qLabel(l), subType(l)];
+const ser = (l) => [l.u, qLabel(l), l.sub ?? subType(l), ...(l.downloadOnly ? [l.d, "download"] : [])];
 
 // ---------- collect ----------
 // some scraped URLs carry HTML entities ("&#038;episode=3"), which break both the
@@ -707,6 +708,10 @@ for (const r of combined) {
 }
 console.log("Restored from verified Reel pages:", restoredPages);
 console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
+// Append missing editions after curation so an import cannot displace a
+// previous download, a dubbed edition or an episode of the same quality.
+const donya = JSON.parse(fs.readFileSync("donya_links.json","utf8"));
+console.log("Donya file links:",attachFiles(combined,donya,ser));
 for (const r of combined) {
   r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
   const before = prior.get(r.id) || prior.get(r.t) || prior.get([r.tfa, r.t].filter(Boolean).join(" "));
@@ -734,7 +739,7 @@ const ASIAN_COUNTRIES = new Set(["CN", "JP", "KR", "TH", "VN", "ID", "MY", "PH",
 for (const r of rows) {
   let genreMask = 0;
   let specialMask = 0;
-  const tm = r.tm;
+  const tm = r.tm || r.donya;
   if (tm) {
     for (const g of tm.g || []) {
       const b = GENRE_BIT[g];
@@ -836,7 +841,7 @@ function titleFa(r) {
   return "";
 }
 for (const r of rows) {
-  r._en = titleEn(r);
+  r._en = r.donya?.title || titleEn(r);
   r._fa = titleFa(r);
 }
 
@@ -864,6 +869,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
         if (r.tm.b) rec.b = r.tm.b;
         if (r.tm.ad) rec.ad = r.tm.ad;
       }
+      if (r.donya?.g?.length) rec.g = r.donya.g.map(g => GENRE_FA[g] || g);
       if (r.preview) rec.preview = r.preview;
       return Object.assign(rec, describe(r, details[r.id]));
     }),
@@ -907,7 +913,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
       r.catMask || 0,
       r.specialMask || 0,
-      (r.tm?.oc || []).join(","),
+      (r.tm?.oc || r.donya?.oc || []).join(","),
       r.id,
       r.updated,
       r.episodes,
