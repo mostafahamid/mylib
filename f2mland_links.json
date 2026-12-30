@@ -220504,7 +220504,8 @@
     "error": null,
     "imdb": "tt32558705",
     "title_fa": "بازی های مرگبار: طلوع در روز برداشت",
-    "hsub": true
+    "hsub": true,
+    "dub": true
   },
   {
     "url": "https://www.f2mland.top/61579/the-best-of-me-2014/",
@@ -255027,7 +255028,9 @@
       }
     ],
     "error": null,
-    "imdb": "tt6513120"
+    "imdb": "tt6513120",
+    "hsub": true,
+    "title_fa": "مبارزه با خانواده ام"
   },
   {
     "url": "https://www.f2mland.top/7600/reb-1940/",
@@ -270769,7 +270772,10 @@
         "quality": "صوت دوبله فارسی"
       }
     ],
-    "error": null
+    "error": null,
+    "dub": true,
+    "imdb": "tt31349852",
+    "title_fa": "خانه ساویج"
   },
   {
     "url": "https://www.f2mland.top/81402/killhouse-2026/",
@@ -278798,7 +278804,10 @@
         "quality": "WEB-DL 480p"
       }
     ],
-    "error": null
+    "error": null,
+    "hsub": true,
+    "imdb": "tt37284855",
+    "title_fa": "تمام آنچه هرگز نبوده ایم تمام آنچه که هرگز نبوده ایم"
   },
   {
     "url": "https://www.f2mland.top/8351/harlock-space-pirate-2013/",
@@ -304529,7 +304538,9 @@
     ],
     "error": null,
     "dub": true,
-    "imdb": "tt34966140"
+    "imdb": "tt34966140",
+    "hsub": true,
+    "title_fa": "خانواده فوکر"
   },
   {
     "url": "https://www.f2mland.top/90903/new-worlds-machine-uprising-2026/",
