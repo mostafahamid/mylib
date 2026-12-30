@@ -32,8 +32,13 @@ export async function visit(run){
         await delay(5000*n);
       }
     }
-    if([403,429].includes(first.status()))throw Error("Access denied "+first.status());
-    await tab.waitForSelector("article.postItems h2 a",{timeout:30000,state:"attached"});
+    try{
+      await tab.waitForSelector("article.postItems h2 a",{timeout:[403,429].includes(first.status())?60000:30000,state:"attached"});
+    }catch(e){
+      let title="";try{title=await tab.title()}catch{}
+      if([403,429].includes(first.status()))throw Error("Access denied "+first.status()+" title="+title.slice(0,80));
+      throw e;
+    }
     if(tab.url()!==home+"/")throw Error("Unexpected home");
     let next=0,stopped=false;
     async function get(url,detail=false) {
