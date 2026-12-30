@@ -1,6 +1,7 @@
 // Import checked public trailer URLs, never a download or a search result page.
 import fs from "node:fs";
 import {pathToFileURL} from "node:url";
+import {validSourceClip} from "./trailer_sources.mjs";
 
 const normalize = s => String(s || "").normalize("NFKD").replace(/\p{M}/gu,"")
   .toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]/g,"");
@@ -37,6 +38,7 @@ function seriesClip(row,title,src,page,year,file,media){
 }
 export function directMatch(row,src,page,year,media) {
   if (row[1]!==year || !Number.isInteger(year) || year<1900 || year>2099) return false;
+  if(media?.source)return validSourceClip(row,src,page,year,media);
   const slug = new RegExp(`^https://www\\.doostihaa\\.com/post/\\d+/\\d+/\\d+/([a-z0-9-]+)-${year}(?:-((?:19|20)\\d{2}))?\\.html$`,"i").exec(page);
   const file = /^https:\/\/dl\.irdanlod\.top\/Teaser\/([a-z0-9._-]+(?:%20\d{4}\.(?:teaser|trailer))?)\.mp4$/i.exec(src);
   if (!slug || !file) return false;
