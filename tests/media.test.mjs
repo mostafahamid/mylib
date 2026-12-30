@@ -144,6 +144,11 @@ test("trailer imports reject other titles, years, formats, and full episodes",()
   const page="https://www.doostihaa.com/post/1400/10/30/the-green-planet-2022.html";
   const src="https://dl.irdanlod.top/Teaser/The.Green.Planet.2022.Trailer.mp4";
   assert.ok(directMatch(row,src,page,2022));
+  assert.ok(directMatch(row,src,page.replace("2022.html","2022-2025.html"),2022));
+  assert.ok(!directMatch(row,src,page.replace("2022.html","2022-2020.html"),2022));
+  const film=row.slice();
+  film[12]="movie:123";
+  assert.ok(!directMatch(film,src,page.replace("2022.html","2022-2025.html"),2022));
   assert.ok(!directMatch(row,src.replace("Trailer","S01E01"),page,2022));
   assert.ok(!directMatch(row,src.replace("Green","Blue"),page,2022));
   assert.ok(!directMatch(row,src,page.replace("2022","2020"),2022));

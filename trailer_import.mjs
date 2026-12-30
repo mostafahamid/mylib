@@ -20,10 +20,11 @@ export function exactPreview(row,entry) {
   });
 }
 export function directMatch(row,src,page,year) {
-  if (row[1]!==year || !(year>0)) return false;
-  const slug = /^https:\/\/www\.doostihaa\.com\/post\/\d+\/\d+\/\d+\/([a-z0-9-]+)-(\d{4})\.html$/i.exec(page);
+  if (row[1]!==year || !Number.isInteger(year) || year<1900 || year>2099) return false;
+  const slug = new RegExp(`^https://www\\.doostihaa\\.com/post/\\d+/\\d+/\\d+/([a-z0-9-]+)-${year}(?:-((?:19|20)\\d{2}))?\\.html$`,"i").exec(page);
   const file = /^https:\/\/dl\.irdanlod\.top\/Teaser\/([a-z0-9._-]+)\.mp4$/i.exec(src);
-  if (!slug || !file || +slug[2]!==year) return false;
+  if (!slug || !file) return false;
+  if (slug[2] && (!row[12]?.startsWith("tv:") || +slug[2]<year)) return false;
   const title=normalize(slug[1]);
   return title.length>=3 && names(row).has(title) &&
     new RegExp(`^${title}${year}(?:teaser|trailer)(?:1|720p|1080p)?$`).test(normalize(file[1]));
