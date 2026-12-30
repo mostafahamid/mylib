@@ -41,7 +41,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           deadline=$(( $(date +%s) + 5*3600 ))
           while [ "$(node donya-scan/pending.mjs)" -gt 0 ] && [ "$(date +%s)" -lt "$deadline" ]; do
-            node donya-scan/collect.mjs 900 || true
+            node donya-scan/collect.mjs 200 || true
             git add donya-scan/pages.ndjson
             if ! git diff --cached --quiet; then
               git commit -m "Update Donya scan progress [skip ci]"
@@ -50,7 +50,7 @@ jobs:
             fi
             left=$(node donya-scan/pending.mjs)
             echo "Remaining pages: $left"
-            if [ "$left" -gt 0 ]; then sleep 20; fi
+            if [ "$left" -gt 0 ]; then sleep 5; fi
           done
       - name: Show remaining pages
         if: always()
