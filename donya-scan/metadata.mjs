@@ -68,7 +68,10 @@ function extractName(p,map,year,tv,slug,noYear=false){
   // A Latin-only tail is part of the English title (e.g. text after a colon
   // that the source slug shortened). Do not absorb a Persian title that
   // happens to start with Latin letters (e.g. "OSS 117: ...").
-  if(left.length&&!left.some(t=>FA.test(t))){title=[...rest].join(" ");left=[];extended=true}
+  if(left.length&&!left.some(t=>FA.test(t))){
+    if(slugKey(left.join(" "))!==target){title=rest.join(" ");extended=true}
+    left=[];
+  }
   title=parts(title);
   if(!title||title.length>175||/[<>{}\n]|https?:/i.test(title))return {why:"title"};
   let fa=parts(left.join(" ").replace(new RegExp(`\\b(?:19|20)\\d{2}\\b`,"g")," "));

@@ -228,7 +228,9 @@
 
     const seasonCount = rec.s.filter(([n]) => n > 0).length;
     let epCount = 0;
-    rec.s.forEach(([, list]) => (epCount += list.length));
+    rec.s.forEach(([season, list]) => {
+      if (season) epCount += list.filter(([episode]) => episode > 0).length;
+    });
     subEl.textContent = [LIB.TYPES[r[2]], r[1] ? fa(r[1]) : "", rec.n && rec.n !== r[0] ? rec.n : ""]
       .filter(Boolean)
       .join(" · ");

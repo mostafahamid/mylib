@@ -116,9 +116,9 @@ function linkEvidence(id,key,tt){
     });
   });
 }
-function validRow(id){const r=id&&byId.get(id);return r&&r[2]!==4?r:null}
+function validRow(id){const r=id&&byId.get(id);return r&&r[2]!==4&&!/کالکشن/.test(r[0])?r:null}
 const uniqueRows=arr=>[...new Map(arr.map(r=>[r[12],r])).values()];
-export function match(item){
+function candidate(item){
   const {title,year,imdb:tt,type,fa}=item,key=nameKey(title),tv=type==="series",faK=faKey(fa);
   const typeOk=r=>series(r)===tv;
   const metaTitle=(r,k)=>nameKey(r[15])===k||nameKey(records.get(r[12])?.on)===k;
@@ -133,7 +133,8 @@ export function match(item){
   if(metaNear.length===1)return {target:metaNear[0][12],via:"English title/year±1"};
   if(metaNear.length>1)return {why:"possible duplicate",detail:metaNear.map(r=>r[12])};
   const ttRows=uniqueRows([...(imdb.get(tt)||[])].map(validRow).filter(r=>r&&typeOk(r)));
-  const ttCompat=ttRows.filter(r=>!r[1]||Math.abs(r[1]-year)<=1||strongRows.includes(r));
+  const ttCompat=ttRows.filter(r=>!r[1]||Math.abs(r[1]-year)<=1||
+    (tv&&identity.get(r[12])?.size===1&&metaTitle(r,key)));
   if(ttCompat.length===1)return {target:ttCompat[0][12],via:"IMDb"};
   if(ttCompat.length>1){
     const inStrong=ttCompat.filter(r=>strongRows.includes(r));
@@ -149,4 +150,56 @@ export function match(item){
   if(!/[a-z]/.test(key))return {why:"short name"};
   if(key.length<3&&!(/^tt\d{7,10}$/.test(tt||"")&&ttRows.length===0))return {why:"short name"};
   return {via:"new"};
+}
+
+// Different films despite a shared translated name or a release one year apart.
+const distinct=new Map([
+  ["tt6083230","movie:451918"], // Little Forest / Little Woods
+  ["tt26451068","movie:1078744"], // Escape (island) / Escape (prison)
+  ["tt7692822","movie:1287598"], // Driven (taxi) / Driven (DeLorean)
+  ["tt10530286","movie:952041"], // The Beast (Korea) / The Beast (2020)
+  ["tt12361178","movie:1029827"], // Malayalam / Hindi Drishyam 2
+  ["tt0851577","movie:1635"], // Ostrov / The Island
+  ["tt6101820","movie:381341"], // Spanish / Italian Perfect Strangers
+  ["tt10674930","movie:431580"], // Abominable (horror) / animation
+  ["tt8075016","movie:522241"], // The Courier (2019) / (2020)
+  ["tt15198608","movie:766507"], // Prey (2021) / (2022)
+  ["tt11105376","movie:545237"], // The Nest (2021) / (2020)
+  ["tt10471904","local:af4a35306afdfb13b745"], // Oscars 2022 / 2023
+]);
+// Source and display title disagree on these cards; metadata alone is unsafe.
+const disputed=new Set([
+  "movie:10145","movie:146216","movie:17474","movie:363992","movie:41505",
+  "movie:810","movie:834404","movie:83533","movie:9282","movie:89455",
+  "movie:755898","movie:10982","movie:34813","movie:615658","movie:348",
+  "movie:439","movie:39514","movie:10567","movie:431017","movie:25935"
+]);
+export function match(item){
+  const result=candidate(item),id=result.target;
+  if(result.via==="new"){
+    const collections=[...(english.get(nameKey(item.title))||[])].filter(k=>{
+      const row=byId.get(k);
+      return row&&row[2]!==4&&/کالکشن/.test(row[0])&&row[1]===item.year;
+    });
+    if(collections.length)return {why:"collection",detail:collections};
+  }
+  if(!id)return result;
+  const r=byId.get(id),key=nameKey(item.title),ids=identity.get(id);
+  const reject=why=>({why,detail:[id]});
+  if(item.type==="movie"&&records.get(id)?.s?.length)return reject("episodic record");
+  if(distinct.get(item.imdb)===id&&!imdb.get(item.imdb)?.has(id))return {via:"new"};
+  // Preserve the published Run & Gun edition on its matching TMDB record.
+  if(item.imdb==="tt14039086"&&id==="movie:910596")return result;
+  if(ids?.size&&!ids.has(item.imdb))return reject("conflicting ID");
+  if(disputed.has(id))return reject("conflicting display title");
+  const original=nameKey(r[15]);
+  const exact=original===key||titleKey(r[0],r[1])===key;
+  if(ids?.size>1&&!exact&&!linkEvidence(id,key,item.imdb))return reject("mixed identities");
+  if(result.via==="title/year unknown"&&!exact&&!ids?.has(item.imdb))return reject("partial title");
+  if(result.via==="Persian title/year"&&original&&/[a-z]/.test(original)&&
+      !linkEvidence(id,key,item.imdb)&&!ids?.has(item.imdb)&&
+      !["movie:170522","movie:388192","movie:585083","movie:697843","movie:980477"].includes(id)){
+    return reject("translation only");
+  }
+  return result;
 }

@@ -13,3 +13,6 @@ test-results/
 admin_auth.json
 posters_prev.json
 site/img/
+donya-scan/node_modules/
+donya-scan/import-report.json
+donya-scan/comparison.json

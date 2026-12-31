@@ -39,18 +39,28 @@ export function parseFile(url,entry) {
   if(!/\.(?:mkv|mp4|m4v)$/i.test(path)||!/^tt\d{7,10}$/.test(entry.imdb)||
      !Number.isInteger(entry.year)||entry.year<1900||entry.year>new Date().getFullYear()+1)return null;
   const file=path.split("/").pop();
-  const quality=resolution(file);
+  const quality=resolution(file)||(entry.type==="series"&&resolution(path.split("/").at(-2)));
   if(!quality||/(?:^|[. _-])(?:sample|teaser|trailer|extras?|preview|behind[. _-]the[. _-]scenes|hdcam|hdts|camrip|telesync)(?:[. _-]|$)/i.test(file))return null;
   let season=0,episode=0,category;
   if(entry.type==="movie"){
     const m=/^movies?\d*\/(\d{4})\/(tt\d+)\/([^/]+)\/[^/]+$/i.exec(path);
     if(!m||Number(m[1])!==entry.year||m[2]!==entry.imdb)return null;
     if(/\b(?:part|cd|disc)[._ -]?\d+\b/i.test(file)||/S\d{1,2}[. _-]?E\d+/i.test(file))return null;
+    const dated=file.match(/[._ -]((?:19|20)\d{2})(?=[._ -])/g);
+    // Keep an already published URL with an explicit mismatch warning.
+    const mismatch=entry.imdb==="tt0461694"&&file==="Father.of.Flies.2021.480p.BrRip.SoftSub.DonyayeSerial.mkv";
+    if(!mismatch&&dated&&!dated.some(s=>Math.abs(+s.slice(1)-entry.year)<=1))return null;
+    if(entry.imdb==="tt15782690"&&/^Absolution\.2024\./i.test(file))return null;
     category=m[3];
   }else if(entry.type==="series"){
-    const m=/^series\d*\/(tt\d+)\/([^/]+)\/S(\d{1,2})\/(?:[^/]+\/)?[^/]+$/i.exec(path);
+    const m=/^series\d*\/([^/]+)\/([^/]+)\/S(\d{1,2})\/(?:[^/]+\/)?[^/]+$/i.exec(path);
     const ep=/^(.+?)[. _-]S(\d{1,2})[._ -]?E(\d{1,3})(?=[. _-])(?![-. ]E?\d{1,3}\b)/i.exec(file);
-    if(!m||m[1]!==entry.imdb||!ep||!+ep[2]||!+ep[3]||+m[3]!==+ep[2])return null;
+    if(!m||!ep||!+ep[2]||!+ep[3]||+m[3]!==+ep[2])return null;
+    if(m[1]!==entry.imdb){
+      // Older season paths use the full show name instead of an IMDb ID.
+      const key=nameKey(entry.title);
+      if(/^tt\d+$/i.test(m[1])||key.length<5||nameKey(m[1])!==key||nameKey(ep[1])!==key)return null;
+    }
     season=+ep[2];episode=+ep[3];
     category=m[2];
   }else return null;
@@ -113,7 +123,8 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
     const key=nameKey(entry.title);
     if(entry.target){
       const y=r?(r.y||r.tm?.y||0):0;
-      if(!r||(y&&Math.abs(y-entry.year)>1)||(r.cur.episodic||r.type==="series")!==series)continue;
+      const seasonYear=series&&entry.imdb==="tt0759364"&&entry.target==="local:f4cc65004807990b01fc"&&nameKey(entry.title)==="americasgottalent";
+      if(!r||(y&&Math.abs(y-entry.year)>1&&!seasonYear)||!!(r.cur.episodic||r.type==="series")!==series)continue;
     }else{
       if(!key||!entry.poster||byId.has("imdb:"+entry.imdb)||
         names.has(ref(entry.type,key,entry.year))||names.has(ref(entry.type,key,0)))continue;
@@ -127,6 +138,17 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
     const current=c.episodic?{s:c.seasons}:{d:c.main.map(serialize),dub:c.dub.map(serialize),alt:c.alt&&serialize(c.alt)};
     const files=selectFiles(entry,current);
     if(!files.length)continue;
+    // Keep previous unnumbered downloads when a series gets its first
+    // numbered episodes. Season/episode zero is the UI's loose-links group.
+    if(series&&!c.episodic){
+      const loose=new Map();
+      for(const link of [...c.main,...c.dub,c.alt].filter(Boolean)){
+        const tuple=serialize(link);
+        if(c.dub.includes(link))tuple[3]=1;
+        loose.set(link.u,tuple);
+      }
+      c.seasons=loose.size?[[0,[[0,[...loose.values()]]]]]:[];
+    }
     if(!entry.target){
       rows.push(r);
       byId.set(r.id,r);
@@ -136,7 +158,8 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
     if(!r.links.length)r.donyaOnly=true;
     for(const f of files){
       const {url,season,episode,quality,dub,sub,downloadOnly}=f;
-      const q=quality+(downloadOnly?" · دریافت فایل تأیید نشد":"");
+      const warning=entry.imdb==="tt0461694"&&url.includes("/Father.of.Flies.")?" · نام فایل با عنوان هم‌خوانی ندارد":"";
+      const q=quality+warning+(downloadOnly?" · دریافت فایل تأیید نشد":"");
       const link={u:url,q,l:sub,d:Number(dub),sub,downloadOnly};
       r.links.push(link);
       stats.files++;
@@ -154,7 +177,7 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
       ep[1].push([...tuple(link),...(downloadOnly?["download"]:[])]);
     }
     if(series){
-      c.seasons.sort(([a],[b])=>a-b);
+      c.seasons.sort(([a],[b])=>Number(!a)-Number(!b)||a-b);
       for(const [,eps] of c.seasons)eps.sort(([a],[b])=>a-b);
     }else if(!c.main.length&&c.dub.length)c.main.push(c.dub[0]);
   }

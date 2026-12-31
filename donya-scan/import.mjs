@@ -50,7 +50,27 @@ for(const map of maps){
     report.selectedFiles+=urls.length;
   }
 }
-const order={target:0,type:1,year:2,title:3};
+// A source can assign several IMDb IDs to a single catalog card (remakes,
+// sequels, translated titles). Do not let import order decide which one wins.
+const withheld=new Set();
+for(const [target,group] of Object.entries(Object.groupBy(entries.filter(x=>x.target),x=>x.target))){
+  if(group.length<2)continue;
+  const reviewed={
+    "movie:215":"tt0432348", "movie:15384":"tt1326972", "movie:18239":"tt1259571",
+    "movie:31061":"tt1373215", "movie:393":"tt0378194", "movie:9273":"tt0112281",
+    "movie:1220915":"tt32969478", "movie:693113":"tt11656220", "movie:509635":"tt10192566"
+  }[target];
+  for(const entry of group){
+    if(entry.imdb===reviewed)continue;
+    withheld.add(entry);
+    report.ambiguous.push({target,title:entry.title,year:entry.year,imdb:entry.imdb,why:"shared target"});
+    bump(report.reject,"shared target");
+    report.matchedEntries--;
+    report.matchedMissing--;
+    report.selectedFiles-=entry.files.length;
+  }
+}
+for(let i=entries.length-1;i>=0;i--)if(withheld.has(entries[i]))entries.splice(i,1);
 entries.sort((a,b)=>(a.target||"").localeCompare(b.target||"")||b.year-a.year||a.title.localeCompare(b.title));
 fs.writeFileSync(file("../donya_links.json"),JSON.stringify(entries,null,0)+"\n");
 write("import-report.json",{...report,entries:entries.length,matchedFiles:entries.filter(e=>e.target).reduce((n,e)=>n+e.files.length,0),newFiles:entries.filter(e=>!e.target).reduce((n,e)=>n+e.files.length,0)});
