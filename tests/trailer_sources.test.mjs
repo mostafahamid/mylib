@@ -18,6 +18,8 @@ test("UPTV requires a matching title, page, type, year and playable trailer",()=
   const proof=trailerMetadata("uptv",page,html);
   const match=extra=>directMatch(row,src,page,2021,{...proof,...clip,...extra});
   assert.ok(match());
+  assert.ok(directMatch({...row,12:"imdb:tt1234567"},src,page,2021,{...proof,...clip}));
+  assert.ok(!directMatch({...row,12:"imdb:tt7654321"},src,page,2021,{...proof,...clip}));
   for(const extra of [{kind:"TVSeason"},{name:"Other"},{year:2020},{seconds:2500},{bytes:0},{imdb:"bad"}])
     assert.ok(!match(extra));
   assert.ok(!directMatch(row,src,page,2021,proof));

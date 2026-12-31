@@ -79,7 +79,8 @@ export function matchesSource(row,src,page,year,proof) {
      year!==proof.year||page!==proof.page||src!==proof.src||!/^tt\d{7,10}$/.test(proof.imdb))return false;
   const info=pageTitle(proof.source,page), file=mediaHosts[proof.source].exec(src)?.[1];
   if(!info||!file||(info.year&&info.year!==year)||info.title!==catalogTitle(row)||nameKey(proof.name)!==info.title)return false;
-  const tv=row[12].startsWith("tv:")||(row[12].startsWith("local:")&&(row[2]===1||row[14]>0));
+  if(row[12].startsWith("imdb:") && row[12]!==`imdb:${proof.imdb}`)return false;
+  const tv=row[12].startsWith("tv:")||(/^(local|imdb):/.test(row[12])&&(row[2]===1||row[14]>0));
   if(tv?!["TVSeason","TVSeries"].includes(proof.kind):proof.kind!=="Movie"||row[14]>0||row[2]===1)return false;
   if(proof.source==="filmr")return proof.embedded===true&&file===proof.imdb&&info.year===year;
   const base=decodeURIComponent(file);

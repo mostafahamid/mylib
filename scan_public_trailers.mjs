@@ -120,6 +120,8 @@ for(const page of new Set(await pages())){
 }
 jobs.sort((a,b)=>b.weight-a.weight);
 const total=jobs.length,summary={};
+if(Number(process.env.TRAILER_PAGES)>0)jobs.splice(Number(process.env.TRAILER_PAGES));
+const deferred=total-jobs.length;
 console.log({source,total});
 if(process.argv.includes("--plan"))process.exit(0);
 async function check({page,row}){
@@ -159,4 +161,4 @@ async function worker(){
   }
 }
 await Promise.all([worker(),worker(),worker()]);
-console.log({source,total,summary,stopped,remaining:jobs.length});
+console.log({source,total,summary,stopped,remaining:jobs.length+deferred});

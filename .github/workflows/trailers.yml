@@ -1,0 +1,89 @@
+name: Continue verified trailers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/trailers.yml"]
+  schedule:
+    - cron: "41 */4 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: library-refresh
+      cancel-in-progress: false
+    outputs:
+      publish: ${{ steps.save.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check public trailer metadata and MP4 headers
+        env:
+          TRAILER_PAGES: "180"
+        run: |
+          for source in uptv filmr; do
+            if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%w-%H)" = 0-08 ]; then
+              node scan_public_trailers.mjs "$source" trailer-scan --refresh --plan || echo "Keeping existing sitemap"
+            fi
+            node scan_public_trailers.mjs "$source" trailer-scan
+          done
+          touch trailer-scan/direct-trailers.ndjson
+          TRAILER_BATCH=100 node trailer_import.mjs trailer-scan/direct-trailers.ndjson
+      - name: Check Apple TV previews and build without changing catalog sources
+        env:
+          PREVIEW_LIMIT: "100"
+          RECOVER_LINKS: "0"
+          DETAIL_LIMIT: "0"
+          STORY_LIMIT: "0"
+          TRANSLATE_LIMIT: "0"
+        run: node build_site.js
+      - name: Check previous media and save progress
+        id: save
+        run: |
+          node tests/verify_catalog.mjs HEAD
+          node tests/verify_trailers.mjs
+          node --test tests/media.test.mjs tests/trailer_sources.test.mjs tests/posters.test.mjs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add trailer-scan preview_checks.json
+          if ! git diff --quiet -- previews.json direct_previews.json; then
+            git add previews.json direct_previews.json site/data-index.js 'site/shards-*.js'
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -qm "Save verified trailer batch and scan progress [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          fi
+
+  publish:
+    needs: collect
+    if: needs.collect.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: mylip-pages-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Publish verified trailers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy site --project-name mylib-site --branch main --commit-dirty=true
+      - name: Check the deployed catalog
+        run: node tests/verify_live_media.mjs

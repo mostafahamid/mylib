@@ -3,6 +3,8 @@
 import fs from "node:fs";
 import index from "./preview-index.json" with { type: "json" };
 import previews from "./previews.json" with { type: "json" };
+import direct from "./direct_previews.json" with { type: "json" };
+import { exactPreview } from "./trailer_import.mjs";
 import { previewFromPage } from "./functions/api/preview.js";
 
 export async function playlistAvailable(src) {
@@ -14,8 +16,21 @@ export async function refreshPreviews(rows, limit) {
   const file = "preview_checks.json";
   const checks = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,"utf8")) : {};
   const expires = Date.now() - 30 * 86400000;
+  const catalog = JSON.parse(fs.readFileSync("site/data-index.js","utf8").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
+  const cards = new Map(catalog.map(row => [row[12],row]));
+  const owners = new Map();
+  for (const [id,[year,choices]] of Object.entries(index)) {
+    if (!cards.has(id)) continue;
+    for (const [,code] of choices) {
+      const key = `${year}:${code}`;
+      if (!owners.has(key)) owners.set(key,id);
+      else if (owners.get(key)!==id) owners.set(key,null);
+    }
+  }
   const eligible = rows.filter(r => r.links.length && index[r.id]?.[0] === r.y &&
-    !previews[r.id] && !(checks[r.id] > expires));
+    !r.trailer && !direct[r.id] && !previews[r.id] && !(checks[r.id] > expires) &&
+    cards.has(r.id) && exactPreview(cards.get(r.id),index[r.id]) &&
+    index[r.id][1].every(([,code])=>owners.get(`${r.y}:${code}`)===r.id));
   const rank = r => (r.featured ? 100 : 0) + (r.specialMask & 56 ? 20 : 0) + (r.tm?.r || 0);
   const batch = eligible.sort((a,b) => rank(b) - rank(a)).slice(0,limit);
   let added = 0, failures = 0;
@@ -39,7 +54,11 @@ export async function refreshPreviews(rows, limit) {
         delete checks[id];
         added++;
       } else checks[id] = Date.now();
-    } catch { failures++; }
+    } catch {
+      failures++;
+      // Defer temporary failures for a day so they cannot block later titles.
+      checks[id] = expires + 86400000;
+    }
   }
   save();
   function save() {

@@ -5596,5 +5596,8 @@
   "movie:345235": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1073854891&id=890339692&l=en-AU&aec=HD",
   "movie:819504": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1655611054&id=518862585&l=en-AU&aec=HD",
   "movie:18524": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=436928859&id=43831980&l=en-AU&aec=HD",
-  "movie:956939": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1688124830&id=581184121&l=en-AU&aec=HD"
+  "movie:956939": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1688124830&id=581184121&l=en-AU&aec=HD",
+  "movie:1190531": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1754946010&id=880961465&l=en-AU&aec=HD",
+  "movie:965254": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1706785977&id=622267060&l=en-AU&aec=HD",
+  "movie:1560258": "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=AU&a=1889746605&id=1317003261&l=en-AU&aec=HD"
 }
