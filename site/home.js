@@ -30,17 +30,12 @@
   }
   function art(item,wide) {
     const img = new Image();
-    const path = item.b || rows[item.i][7];
     const width = wide ? 1280 : 780;
     img.alt = "";
     img.decoding = "async";
     if (wide) img.fetchPriority = "high";
     else img.loading = "lazy";
-    const sources = [...new Set([LIB.posterDirect(path,width),LIB.posterUrl(path,width),
-      LIB.posterDirect(rows[item.i][7],500)].filter(Boolean))];
-    img.onerror = () => sources.length ? img.src = sources.shift() : img.remove();
-    img.src = sources.shift();
-    return img;
+    return LIB.loadPoster(img,rows[item.i],item.b,width);
   }
 
   function toggleFavorite(i) {

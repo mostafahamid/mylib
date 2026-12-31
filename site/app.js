@@ -71,10 +71,10 @@
     return s;
   }
 
-  function posterNode(path, typeCode, cls) {
+  function posterNode(path, typeCode, cls, row) {
     const box = document.createElement("div");
     box.className = cls;
-    if (!path) {
+    if (!path && !row) {
       box.classList.add("ph");
       box.appendChild(placeholderLabel(typeCode));
       return box;
@@ -83,19 +83,15 @@
     img.loading = "lazy";
     img.decoding = "async";
     img.alt = "";
-    let attempt = 0;
-    img.addEventListener("error", () => {
-      attempt++;
-      if (attempt === 1) {
-        img.src = LIB.posterDirect(path, 342);
-        return;
-      }
-      img.remove();
-      box.classList.add("ph");
-      box.appendChild(placeholderLabel(typeCode));
-    });
     img.addEventListener("load", () => box.classList.add("ready"));
-    img.src = LIB.posterUrl(path, 342);
+    if (row) LIB.loadPoster(img, row);
+    else {
+      img.onerror = () => {
+        img.onerror = () => { img.remove(); box.classList.add("ph"); box.appendChild(placeholderLabel(typeCode)); };
+        img.src = LIB.posterDirect(path, 342);
+      };
+      img.src = LIB.posterUrl(path, 342);
+    }
     box.appendChild(img);
     return box;
   }
@@ -236,7 +232,7 @@
     const titleMain = titleEn || titleFa;
     el.setAttribute("aria-label", "مشاهدهٔ جزئیات " + [titleMain, titleFa !== titleMain ? titleFa : ""].filter(Boolean).join(" / "));
 
-    const poster = posterNode(r[7], r[2], "poster");
+    const poster = posterNode(r[7], r[2], "poster", r);
     const badge = document.createElement("span");
     badge.className = "badges";
     const best = QCHIPS.find(([bit]) => bit < 16 && (r[4] & bit));
@@ -1248,7 +1244,7 @@
         .join(" · ");
     }
     dPoster.textContent = "";
-    dPoster.appendChild(posterNode(r[7], r[2], "dposter-in"));
+    dPoster.appendChild(posterNode(r[7], r[2], "dposter-in", r));
 
     dGenres.textContent = "";
     for (const g of (rec && rec.g) || []) {

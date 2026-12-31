@@ -30,6 +30,79 @@
     !p ? "" : fullUrl(p) ? p : "https://wsrv.nl/?url=image.tmdb.org/t/p/w" + (w || 342) + p + "&w=" + (w || 342) + "&output=webp";
   LIB.posterDirect = (p, w) => (!p ? "" : fullUrl(p) ? p : "https://image.tmdb.org/t/p/w" + (w || 342) + p);
 
+  // Signed-off sources only: never search for a different film by name.
+  LIB.posterSources = (row, backdrop, width = 342) => {
+    const urls = new Set();
+    function add(path, w) {
+      if (!path) return;
+      if (/^\/[a-z0-9]+\.(jpg|png|webp)$/i.test(path)) {
+        urls.add(LIB.posterUrl(path, w));
+        urls.add(LIB.posterDirect(path, w));
+      } else if (/^https:\/\//i.test(path)) {
+        const src = path.replace(/&#0*38;|&amp;/g, "&");
+        if (!/^https:\/\/[^/]+\.local\//i.test(src)) urls.add(src);
+        const upload = src.match(/^https:\/\/www\.[\w-]+\.[a-z]+(\/wp-content\/uploads\/\d{4}\/\d{2}\/[^/?#]+)$/i);
+        if (upload) urls.add("https://www.f2mland.top" + upload[1]);
+      }
+    }
+    add(backdrop, width);
+    const id = /^imdb:(tt\d{7,10})$/.exec(row[12] || "")?.[1];
+    const byId = id && `https://images.metahub.space/poster/small/${id}/img`;
+    if (byId && /^https:\/\/donyayeserial-new1\.top\//.test(row[7])) urls.add(byId);
+    add(row[7], backdrop ? 500 : width);
+    if (byId) urls.add(byId);
+    return [...urls];
+  };
+
+  // Network-independent title art for the last resort, including offline mode.
+  LIB.titleArt = (row) => {
+    const title = LIB.titleFa(row) || LIB.titleEn(row) || row[0] || "مای‌لیپ";
+    const seed = Array.from(row[12] || title).reduce((n,c) => (n*31 + c.codePointAt(0)) % 360, 0);
+    const lines = [];
+    for (const word of title.split(/\s+/)) {
+      const last = lines.length - 1;
+      if (last < 0 || lines[last].length + word.length > 16) lines.push(word);
+      else lines[last] += " " + word;
+    }
+    if (lines.length > 4) lines[3] += "…";
+    const text = lines.slice(0,4).map((line,i) =>
+      `<text x="180" y="${270+i*43}" font-size="${Math.min(32,Math.floor(490/line.length))}" font-weight="bold">${LIB.esc(line)}</text>`).join("");
+    const year = row[1] ? " · " + Number(row[1]).toLocaleString("fa-IR",{useGrouping:false}) : "";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 540" width="360" height="540">
+      <defs><radialGradient id="light" cy=".2" r=".85"><stop stop-color="hsl(${seed},53%,40%)"/><stop offset="1" stop-color="#0d1222"/></radialGradient></defs>
+      <rect width="360" height="540" fill="url(#light)"/>
+      <g fill="none" stroke="white" stroke-opacity=".22"><circle cx="180" cy="136" r="73"/><circle cx="180" cy="136" r="62" stroke-dasharray="2 7"/></g>
+      <path fill="white" opacity=".84" d="M163 105 211 136 163 167Z"/>
+      <g fill="white" font-family="Tahoma,Arial,sans-serif" text-anchor="middle">${text}
+      <text x="180" y="465" font-size="19" fill-opacity=".8">${LIB.esc((LIB.TYPES[row[2]] || "")+year)}</text></g></svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  };
+
+  LIB.loadPoster = (img, row, backdrop, width) => {
+    const sources = LIB.posterSources(row, backdrop, width);
+    let timer;
+    const stop = () => { clearTimeout(timer); img.onerror = img.onload = null; };
+    function next() {
+      clearTimeout(timer);
+      if (!sources.length) {
+        stop();
+        img.dataset.titleArt = "true";
+        img.src = LIB.titleArt(row);
+        return;
+      }
+      img.src = sources.shift();
+      timer = setTimeout(() => {
+        // Native lazy loading may not have started for off-screen cards.
+        if (img.loading === "lazy" && (!img.isConnected || img.getBoundingClientRect().top > innerHeight)) return;
+        if (!img.naturalWidth) next();
+      }, 8500);
+    }
+    img.onerror = next;
+    img.onload = () => img.naturalWidth < 60 || img.naturalHeight < 80 ? next() : stop();
+    next();
+    return img;
+  };
+
   LIB.norm = function (s) {
     return String(s)
       .toLowerCase()

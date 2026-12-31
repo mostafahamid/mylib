@@ -4,9 +4,6 @@
   const IDX = window.LIB_INDEX || [];
   const LIB = window.LIB;
   const TYPES = LIB.TYPES;
-  const POSTER = (p) => LIB.posterUrl(p, 342);
-  const POSTER_D = (p) => LIB.posterDirect(p, 342);
-  const BACK = (p) => LIB.posterUrl(p, 780);
   const fa = LIB.fa;
   const app = document.getElementById("app");
   const bnav = document.getElementById("bnav");
@@ -47,15 +44,15 @@
     const dub = !r[5] ? '<span class="dub">فعلاً بدون لینک</span>' :
       (r[4] & 16) ? '<span class="dub">دوبله</span>' : "";
     const rate = r[8] ? '<span class="rate">★ ' + Number(r[8]).toLocaleString("fa-IR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "</span>" : "";
-    const img = r[7] ? '<img loading="lazy" src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "";
     const titleEn = LIB.titleEn(r), titleFa = LIB.titleFa(r);
     const main = titleEn || titleFa;
     const lines = '<span class="t-en" dir="ltr">' + esc(main) + "</span>" +
       (titleFa && titleFa !== main ? '<span class="t-fa" dir="rtl">' + esc(titleFa) + "</span>" : "");
     b.innerHTML =
-      '<div class="ph">' + img + rate + dub + "</div>" +
+      '<div class="ph"><img loading="lazy" alt="">' + rate + dub + "</div>" +
       '<div class="t">' + lines + "</div>" +
       '<div class="s">' + (TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</div>";
+    LIB.loadPoster(b.querySelector("img"), r);
     return b;
   }
   function railRow(title, items, href, sub) {
@@ -317,7 +314,7 @@
     };
 
     body.innerHTML =
-      '<div class="dt-top"><div class="dt-poster">' + (r[7] ? '<img src="' + POSTER(r[7]) + '" onerror="this.onerror=null;this.src=&quot;' + POSTER_D(r[7]) + '&quot;" alt="">' : "") + "</div>" +
+      '<div class="dt-top"><div class="dt-poster"><img alt=""></div>' +
       '<div class="dt-titles"><h1><span class="t-en" dir="ltr">' + esc(LIB.titleEn(r) || LIB.titleFa(r)) + "</span>" +
       (LIB.titleEn(r) && LIB.titleFa(r) && LIB.titleFa(r) !== LIB.titleEn(r) ? '<span class="t-fa" dir="rtl">' + esc(LIB.titleFa(r)) + "</span>" : "") +
       "</h1><p id=" + '"dtSub"' + ">" + esc(TYPES[r[2]] || "") + (r[1] ? " · " + fa(r[1]) : "") + "</p>" +
@@ -326,6 +323,7 @@
       '<p class="dt-ov" id="dtOv" hidden></p>' +
       '<div id="dtBody"></div>';
 
+    LIB.loadPoster(body.querySelector(".dt-poster img"), r);
     const dtBody = body.querySelector("#dtBody");
     dtBody.innerHTML = '<div class="ld"><div class="spin"></div>در حال بارگذاری لینک‌ها…</div>';
 
@@ -338,12 +336,10 @@
     }
     const rec = (shard.recs && shard.recs[i - shard.start]) || {};
 
-    if (rec.b) {
-      const bg = hero.querySelector("#dtbg");
-      bg.style.backgroundImage = "url('" + BACK(rec.b) + "')";
-    } else if (r[7]) {
-      hero.querySelector("#dtbg").style.backgroundImage = "url('" + BACK(r[7]) + "')";
-    }
+    const bg = LIB.loadPoster(new Image(),r,rec.b,780);
+    bg.addEventListener("load", () => {
+      hero.querySelector("#dtbg").style.backgroundImage = `url("${bg.src}")`;
+    });
 
     const g = body.querySelector("#dtG");
     (rec.g || []).forEach((x) => g.appendChild(el("span", "chip", esc(x))));

@@ -1,5 +1,4 @@
-// Minimal zip writer: puts every file of a folder at the archive root, which is
-// what Cloudflare Pages expects. No extra tools needed, works on any OS.
+// Package the site's root files and the thumbnail directory for Cloudflare Pages.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -29,6 +28,12 @@ export function zipDirectory(srcDir, outFile) {
     .readdirSync(srcDir)
     .filter((n) => fs.statSync(path.join(srcDir, n)).isFile())
     .sort();
+  const covers = path.join(srcDir, "covers");
+  if (fs.existsSync(covers)) {
+    for (const file of fs.readdirSync(covers).sort()) {
+      if (/^[a-f0-9]{24}\.webp$/.test(file)) names.push("covers/"+file);
+    }
+  }
 
   const parts = [];
   const central = [];
@@ -38,7 +43,7 @@ export function zipDirectory(srcDir, outFile) {
     const data = fs.readFileSync(path.join(srcDir, name));
     const nameBuf = Buffer.from(name, "utf8");
     const crc = crc32(data);
-    const deflated = zlib.deflateRawSync(data, { level: 9 });
+    const deflated = name.endsWith(".webp") ? data : zlib.deflateRawSync(data, { level: 9 });
     const store = deflated.length >= data.length;
     const body = store ? data : deflated;
     const method = store ? 0 : 8;

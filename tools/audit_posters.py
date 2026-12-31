@@ -21,9 +21,9 @@ folder = root / "covers"
 folder.mkdir(exist_ok=True)
 prefix = "https://app.khouzkhabar.cv/covers/"
 manifest = Path("poster_covers.json")
-saved = json.loads(manifest.read_text()) if manifest.exists() else {}
+saved = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
 index = root / "data-index.js"
-script = index.read_text()
+script = index.read_text(encoding="utf-8")
 match = re.search(r"^window\.LIB_INDEX=(\[.*\]);$", script, re.M)
 rows = json.loads(match[1])
 assert len(rows) == len({r[12] for r in rows}) > 0
@@ -58,7 +58,7 @@ def allowed(url):
 
 def client(host):
     # Pace each provider separately. A rate limit suspends that origin.
-    rate = {tmdb: 30, meta: 14, donya: 9, "zardfilm.in": 6, api: 6}.get(host, 6)
+    rate = {tmdb: 30, meta: 14, donya: 13, "zardfilm.in": 6, api: 6}.get(host, 6)
     with lock:
         if host in blocked:
             raise ValueError("paused")
@@ -77,7 +77,9 @@ def decode(data):
             raise ValueError("size")
         im.load()
         im = ImageOps.exif_transpose(im)
-        im.thumbnail((300, 480))
+        im.thumbnail((480 if im.width > im.height else 300, 480))
+        if im.width < 90 or im.height < 115:
+            raise ValueError("aspect ratio")
         im = im.convert("RGB")
         lo, hi = im.convert("L").getextrema()
         if hi-lo < 12:
@@ -144,7 +146,7 @@ def alternatives(row, src):
     p = urlsplit(src)
     if src.startswith("/"):
         yield "https://wsrv.nl/?url=image.tmdb.org/t/p/w342"+src+"&w=342&output=webp"
-    if p.path.startswith("/wp-content/uploads/") and p.hostname.startswith("www."):
+    if p.path.startswith("/wp-content/uploads/") and (p.hostname or "").startswith("www."):
         # WordPress migrations preserved the upload month and original filename.
         yield "https://" + primary + p.path
         original = re.sub(r"-(?:scaled|\d+x\d+)(?=\.\w+$)", "", p.path)
@@ -182,15 +184,16 @@ def check(row):
         attempted.add(url)
         try:
             image = fetch(url)
+            if first == url and src.startswith("/"):
+                return "tmdb", None
+            data = io.BytesIO()
+            image.save(data, format="WEBP", quality=74, method=3)
+            blob = data.getvalue()
+            decode(blob)
         except (ValueError, requests.RequestException, OSError, Image.DecompressionBombError) as error:
             if url == first:
                 reason = str(error)[:35] if type(error) == ValueError else type(error).__name__
             continue
-        if first == url and src.startswith("/"):
-            return "tmdb", None
-        data = io.BytesIO()
-        image.save(data, format="WEBP", quality=74, method=3)
-        blob = data.getvalue()
         tag = hashlib.sha256(blob).hexdigest()[:24]
         (folder/(tag+".webp")).write_bytes(blob)
         if url == first:
@@ -208,7 +211,7 @@ def run():
     from contextlib import ExitStack
     with ExitStack() as stack:
         pending = {}
-        for group, workers in [("tmdb", 12), ("donya", 10), ("others", 8)]:
+        for group, workers in [("tmdb", 12), ("donya", 14), ("others", 8)]:
             pool = stack.enter_context(ThreadPoolExecutor(workers))
             pending.update({pool.submit(check, r): r for r in queues[group]})
         for i, job in enumerate(as_completed(pending), 1):
@@ -217,6 +220,7 @@ def run():
             counts[state] += 1
             if state == "unresolved":
                 bad.append([row[12], row[0], row[7], value])
+                print("Unresolved:", row[12], value, flush=True)
             elif value:
                 results[row[12]] = value
             if not i % 500:
@@ -229,17 +233,16 @@ def run():
             del results[row[12]]
             bad.append([row[12], row[0], row[7], "repeated image"])
         elif value:
-            decode((folder/(value[1]+".webp")).read_bytes())
             row[7] = prefix+value[1]+".webp"
     report = {"total": len(rows), "verified": len(rows)-len(bad), "counts": dict(counts),
               "hosted": len(results), "unresolved": sorted(bad)}
     print(json.dumps({**report, "unresolved":len(bad)}))
-    Path("poster_audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=1)+"\n")
+    Path("poster_audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=1)+"\n", encoding="utf-8")
     assert len(results)+counts["tmdb"]+len(bad) == len(rows)
     assert len(results) >= len(saved), "Preserve previous artwork on a failed run"
     assert len(list(folder.glob("*.webp"))) < 19000, "Check Pages file limit"
-    manifest.write_text(json.dumps(results, ensure_ascii=False, sort_keys=True, indent=1)+"\n")
-    index.write_text(script[:match.start(1)]+json.dumps(rows, ensure_ascii=False, separators=(",",":"))+script[match.end(1):])
+    manifest.write_text(json.dumps(results, ensure_ascii=False, sort_keys=True, indent=1)+"\n", encoding="utf-8")
+    index.write_text(script[:match.start(1)]+json.dumps(rows, ensure_ascii=False, separators=(",",":"))+script[match.end(1):], encoding="utf-8")
 
 
 if __name__ == "__main__":

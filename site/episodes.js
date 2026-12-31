@@ -48,11 +48,7 @@
     return href;
   }
 
-  function backdropUrl() {
-    if (rec && rec.b) return LIB.posterUrl(rec.b, 1280);
-    const r = IDX[index] || [];
-    return r[7] ? LIB.posterUrl(r[7], 780) : "";
-  }
+  let backdrop = "";
 
   function renderSeasons() {
     seasonsBox.textContent = "";
@@ -84,7 +80,6 @@
     emptyBox.hidden = eps.length > 0;
     if (!eps.length) return;
 
-    const bg = backdropUrl();
     const frag = document.createDocumentFragment();
 
     eps.forEach(([ep, links]) => {
@@ -100,7 +95,7 @@
         art.addEventListener("click", (e) => e.preventDefault());
       }
       art.setAttribute("aria-label", (ep ? "پخش قسمت " + fa(ep) : "پخش") + " — " + IDX[index][0]);
-      if (bg) art.style.backgroundImage = 'url("' + bg + '")';
+      if (backdrop) art.style.backgroundImage = backdrop;
       const shade = document.createElement("span");
       shade.className = "eps-art-shade";
       const num = document.createElement("b");
@@ -223,8 +218,12 @@
       return;
     }
 
-    if (rec.b) heroBg.style.backgroundImage = 'url("' + backdropUrl() + '")';
-    else if (r[7]) heroBg.style.backgroundImage = 'url("' + LIB.posterUrl(r[7], 780) + '")';
+    const img = LIB.loadPoster(new Image(),r,rec.b,rec.b ? 1280 : 780);
+    img.addEventListener("load", () => {
+      backdrop = `url("${img.src}")`;
+      heroBg.style.backgroundImage = backdrop;
+      grid.querySelectorAll(".eps-art").forEach(art => { art.style.backgroundImage = backdrop; });
+    });
 
     const seasonCount = rec.s.filter(([n]) => n > 0).length;
     let epCount = 0;
