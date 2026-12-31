@@ -28,6 +28,7 @@ for (const file of files) {
 }
 const index = JSON.parse(fs.readFileSync("site/data-index.js","utf8").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
 const archive = new Set(JSON.parse(fs.readFileSync("archive_ids.json","utf8")));
+const covers = fs.existsSync("poster_covers.json") ? JSON.parse(fs.readFileSync("poster_covers.json","utf8")) : {};
 const streamwide = JSON.parse(fs.readFileSync("streamwide_links.json","utf8"));
 const pages = JSON.parse(fs.readFileSync("reel_restored.json","utf8"));
 const restored = new Map(matches.filter(([path])=>pages[path]).map(([path,,id])=>[id,pages[path]]));
@@ -47,6 +48,12 @@ for (const n of new Set(index.map(r=>r[6]))) {
     const r=index[count++];
     assert.equal(r[6],n);
     assert.ok(r[7],r[0]);
+    const cover = covers[r[12]];
+    if (r[7].startsWith("https://app.khouzkhabar.cv/covers/")) {
+      assert.match(cover?.[1] || "",/^[a-f0-9]{24}$/,r[0]);
+      assert.equal(r[7],`https://app.khouzkhabar.cv/covers/${cover[1]}.webp`);
+      assert.ok(fs.statSync(`site/covers/${cover[1]}.webp`).size>0);
+    }
     const extra = streamwide[r[12]];
     if (extra) {
       assert.equal(r[1],extra.year);
@@ -62,7 +69,7 @@ for (const n of new Set(index.map(r=>r[6]))) {
     }
     const page = restored.get(r[12]);
     if (page) {
-      assert.equal(r[7],page.image);
+      assert.equal(r[7].startsWith("https://app.khouzkhabar.cv/covers/") ? cover[0] : r[7],page.image);
       assert.equal(rec.ov,page.summary);
       const urls=new Set([...(rec.d||[]),...(rec.dub||[]),rec.alt,
         ...(rec.s||[]).flatMap(([,eps])=>eps.flatMap(([,ls])=>ls))]

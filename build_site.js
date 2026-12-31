@@ -846,6 +846,16 @@ for (const r of rows) {
 }
 
 const index = [];
+const posterCovers = fs.existsSync("poster_covers.json") ? JSON.parse(fs.readFileSync("poster_covers.json","utf8")) : {};
+function catalogPoster(r) {
+  const original = r.reelImage || r.tm?.p || r.post || "";
+  const cached = posterCovers[r.id];
+  if (cached && cached[0] === original && /^[a-f0-9]{24}$/.test(cached[1]) &&
+      fs.existsSync(path.join(OUT,"covers",cached[1]+".webp"))) {
+    return `https://app.khouzkhabar.cv/covers/${cached[1]}.webp`;
+  }
+  return original;
+}
 let totalLinks = 0;
 let shardNo = 0;
 for (let i = 0; i < rows.length; i += PER_SHARD) {
@@ -909,7 +919,7 @@ for (let i = 0; i < rows.length; i += PER_SHARD) {
       f,
       shown.length,
       shardNo,
-      r.reelImage || (r.tm && r.tm.p) || r.post || "",
+      catalogPoster(r),
       r.tm && r.tm.r ? Math.round(r.tm.r * 10) / 10 : 0,
       r.catMask || 0,
       r.specialMask || 0,
