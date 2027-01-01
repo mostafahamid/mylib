@@ -86,5 +86,12 @@ for (const n of new Set(index.map(r=>r[6]))) {
 assert.equal(count,index.length);
 assert.deepEqual(Object.keys(streamwide),[]);
 const lost=[...old].filter(u=>!current.has(u));
-console.log({titles:count,previousURLs:old.size,currentURLs:current.size,lost:lost.length});
-assert.deepEqual(lost.slice(0,5),[]);
+const swaps=JSON.parse(fs.readFileSync("reel_replacements.json","utf8"));
+const approved=new Map(swaps.map(x=>[x.old,x]));
+const unexpected=lost.filter(u=>{
+  const x=approved.get(u);
+  return !x||!current.has(x.url)||!(x.bytes>1000000)||!Number.isFinite(Date.parse(x.checked))||
+    !/^https:\/\/[\w-]+\.abrtech\.top\//.test(x.url)||/film2media|abrtech\.top/i.test(u);
+});
+console.log({titles:count,previousURLs:old.size,currentURLs:current.size,replaced:lost.length-unexpected.length,lost:unexpected.length});
+assert.deepEqual(unexpected.slice(0,5),[]);

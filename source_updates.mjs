@@ -1,4 +1,78 @@
-import {editionKey,parseFile,nameKey} from "./donya_catalog.mjs";
+import {editionKey,parseFile,nameKey,resolution} from "./donya_catalog.mjs";
+
+export function reelEdition(url){
+  if(!/^https:\/\/[a-z0-9-]+\.abrtech\.top\/.+Film2Media\.(mkv|mp4)(\?v=\d+)?$/i.test(url))return;
+  const file=url.split("?")[0].split("/").pop();
+  const ep=file.match(/^(.+?)[._ -]S(\d+)E(\d+)[._ -]/i);
+  const movie=file.match(/^(.+?)[._ -]((?:19|20)\d{2})[._ -]/);
+  const dub=/dubbed|\bdub\b/i.test(file);
+  const sub=dub?"":/hardsub/i.test(file)?"hard":/farsi[._ -]sub|softsub/i.test(file)?"soft":"";
+  const q=resolution(file);
+  if(!q||(!ep&&!movie)||(!dub&&!sub)||/sample|trailer|teaser|hdcam/i.test(file))return;
+  const season=ep?+ep[2]:0,episode=ep?+ep[3]:0;
+  if(ep&&(!season||!episode||/S\d+E\d+[-. ]E\d+/i.test(file)))return;
+  return {key:editionKey(q,dub,sub,season,episode),dub,sub,q:q+(/x265|hevc/i.test(file)?" x265":""),
+    name:nameKey((ep||movie)[1]),year:ep?0:+movie[2]};
+}
+
+// Retain the original source dumps for rebuilds. Only replace a published
+// edition when the exact URL was checked and belongs to Film2Media.
+export function applyReelSwaps(rows,plan,zard,sources,serialize){
+  const wanted=new Set(plan.flatMap(x=>[x.url,x.old]));
+  const collect=pages=>{
+    const result=new Set();
+    for(const page of pages)for(const d of page.downloads||[]){
+      const u=d?.url||d;
+      if(wanted.has(u))result.add(u);
+    }
+    return result;
+  };
+  const old=collect(zard),film=collect(sources),approved=new Map();
+  for(const x of plan){
+    const f=reelEdition(x.url);
+    if(!f||f.key!==x.key||!old.has(x.old)||film.has(x.old)||!film.has(x.url)||
+       /film2media|abrtech\.top/i.test(x.old)||!Number.isFinite(Date.parse(x.checked))||
+       !Number.isSafeInteger(x.bytes)||x.bytes<1000000)continue;
+    approved.set(x.old,{...x,f});
+  }
+  const done=new Set();
+  for(const r of rows){
+    const c=r.cur;
+    function match(u,q,sub,dub,s=0,e=0){
+      const x=approved.get(u);
+      if(!x||x.id!==r.id||x.key!==editionKey(q,dub,sub,s,e))return;
+      done.add(u);
+      return x;
+    }
+    if(c.episodic){
+      for(const [s,eps] of c.seasons)for(const [e,ls] of eps){
+        const seen=new Set(ls.map(l=>l[0]));
+        for(let i=ls.length-1;i>=0;i--){
+          const [u,q,sub,dub]=ls[i],x=match(u,q,sub,dub,s,e);
+          if(!x)continue;
+          if(seen.has(x.url))ls.splice(i,1);
+          else ls[i]=[x.url,x.f.q,x.f.sub,+x.f.dub];
+          seen.add(x.url);
+        }
+      }
+    }else{
+      const all=[...c.main,...c.dub,c.alt].filter(Boolean);
+      if(!all.some(l=>approved.has(l.u)))continue;
+      const known=new Map(all.map(l=>[l.u,l]));
+      const convert=l=>{
+        const [u,q,sub]=serialize(l);
+        const x=match(u,q,sub,c.dub.includes(l));
+        if(!x)return l;
+        if(!known.has(x.url))known.set(x.url,{u:x.url,q:x.f.q,sub:x.f.sub,l:x.f.sub,d:+x.f.dub,s:3});
+        return known.get(x.url);
+      };
+      const main=[...new Set(c.main.map(convert))],dub=[...new Set(c.dub.map(convert))];
+      const alt=c.alt&&convert(c.alt);
+      c.main=main;c.dub=dub;c.alt=main.includes(alt)||dub.includes(alt)?null:alt;
+    }
+  }
+  return done.size;
+}
 
 function append(r,f,verified){
   const c=r.cur;
