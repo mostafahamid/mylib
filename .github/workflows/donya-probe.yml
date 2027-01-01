@@ -31,6 +31,7 @@ jobs:
       - name: Probe sample Donya pages
         run: xvfb-run -a node donya-scan/probe.mjs
       - name: Save probe result
+        if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
