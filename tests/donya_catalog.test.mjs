@@ -65,6 +65,7 @@ test("the built catalog contains every selected source file on its intended titl
   const rows=JSON.parse(text("site/data-index.js").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
   const entries=JSON.parse(text("donya_links.json"));
   const supplement=JSON.parse(text("donya_supplement.json"));
+  const restored=new Map(JSON.parse(text("reel_updates.json")).map(x=>[x.target,x.downloads]));
   const archive=new Set(JSON.parse(text("archive_ids.json")));
   const pages=new Set(JSON.parse(text("donya-scan/maps.json")).map(x=>x.page));
   for(const entry of supplement){
@@ -86,7 +87,10 @@ test("the built catalog contains every selected source file on its intended titl
       const id=rows[start+i][12],entry=targets.get(id);
       if(!entry)return;
       targets.delete(id);
-      if(entry.archiveOnly){
+      if(entry.archiveOnly&&restored.has(id)){
+        assert.equal(rows[start+i][5],restored.get(id).length);
+        assert.equal(rows[start+i][2],entry.type==="series"?1:0);
+      }else if(entry.archiveOnly){
         assert.equal(rows[start+i][5],0);
         assert.equal(rows[start+i][2],entry.type==="series"?1:0);
         assert.deepEqual(rec.d,[]);

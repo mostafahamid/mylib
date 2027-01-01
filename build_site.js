@@ -11,6 +11,7 @@ import { collectDetails, describe } from "./catalog_details.mjs";
 import { recoverLinks, matchSource } from "./recover_links.mjs";
 import { extraEpisodes, mergeCards } from "./catalog_quality.mjs";
 import { attachFiles } from "./donya_catalog.mjs";
+import { addReel, updateZard } from "./source_updates.mjs";
 import { matches as reelMatches } from "./reel_restore.mjs";
 import { health, unavailable } from "./check_catalog.mjs";
 const missingFile = unavailable(health());
@@ -713,6 +714,10 @@ console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
 const donya = JSON.parse(fs.readFileSync("donya_links.json","utf8"));
 donya.push(...JSON.parse(fs.readFileSync("donya_supplement.json","utf8")));
 console.log("Donya file links:",attachFiles(combined,donya,ser));
+const recentReel=JSON.parse(fs.readFileSync("reel_updates.json","utf8"));
+console.log("New Film2Media links:",addReel(combined,recentReel,ser));
+console.log("Zardfilm alternatives:",updateZard(combined,JSON.parse(fs.readFileSync("donya_alternatives.json","utf8")),
+  zf,[...f2m,...reelLinks,...Object.values(pages),...recentReel],ser));
 for (const r of combined) {
   r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
   const before = prior.get(r.id) || prior.get(r.t) || prior.get([r.tfa, r.t].filter(Boolean).join(" "));
@@ -842,7 +847,7 @@ function titleFa(r) {
   return "";
 }
 for (const r of rows) {
-  r._en = r.donya?.title || titleEn(r);
+  r._en = r.donya?.title || r.reelTitle || titleEn(r);
   r._fa = titleFa(r);
 }
 
