@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import {pathToFileURL} from "node:url";
 import {validSourceClip} from "./trailer_sources.mjs";
+import {publisherIssue} from "./publisher_trailers.mjs";
 
 const normalize = s => String(s || "").normalize("NFKD").replace(/\p{M}/gu,"")
   .toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]/g,"");
@@ -20,6 +21,31 @@ export function exactPreview(row,entry) {
     return titles.has(normalize(slug));
   });
 }
+// A regional Apple TV result is eligible only after the page's own content ID,
+// schema, heading, date and complete, short HLS playlist have been checked.
+export function verifiedStorePreview(row,result) {
+  if(!row||!result||result.status!=="ok"||result.id!==row[12]||
+     !Number.isInteger(row[1])||row[1]<1900||row[1]>2099||result.year!==row[1]||
+     !Number.isFinite(result.seconds)||result.seconds<10||result.seconds>300||
+     !/^[a-z]{2}$/.test(result.cc)||!/^[a-z0-9]{10,40}$/.test(result.code)||
+     !/^(movie|show)\/[a-zA-Z0-9._%-]+$/.test(result.path))return false;
+  const tv=row[12].startsWith("tv:")||row[2]===1||row[14]>0;
+  if(row[2]===4||tv!==result.path.startsWith("show/")||tv&&row[12].startsWith("movie:"))return false;
+  let slug;
+  try{slug=decodeURIComponent(result.path.split("/")[1])}catch{return false}
+  const name=normalize(row[15]);
+  if(name.length<3||typeof result.name!=="string"||normalize(result.name)!==name||
+     /[%/\\?#\s]/.test(slug)||normalize(slug)!==name)return false;
+  // Old card metadata can point at a similarly named TMDB item. For these
+  // cards also require the name printed to the reader to agree.
+  const displayed=normalize(row[0].replace(new RegExp(`\\b${row[1]}\\b(?!.*\\b${row[1]}\\b)`),""));
+  if(!row[12].startsWith("imdb:")&&displayed!==name)return false;
+  if(!/^https:\/\/play-edge\.itunes\.apple\.com\/WebObjects\/MZPlayLocal\.woa\/hls\/(?:subscription\/)?playlist\.m3u8\?[a-zA-Z0-9&=._%-]+$/.test(result.src))return false;
+  const params=new URL(result.src).searchParams;
+  return params.get("cc")===result.cc.toUpperCase()&&/^\d+$/.test(params.get("a"))&&
+    /^\d+$/.test(params.get("id"))&&[...params.keys()].every(k=>params.getAll(k).length===1&&
+      ["cc","a","id","l","aec","isExternal","brandId","svcId"].includes(k));
+}
 function seriesClip(row,title,src,page,year,file,media){
   // A series trailer without a year in its filename must be cross-linked from
   // two year-specific pages, including the actual VideoObject for this MP4.
@@ -37,6 +63,7 @@ function seriesClip(row,title,src,page,year,file,media){
   return suffix.test(file) && normalize(file.replace(suffix,""))===title;
 }
 export function directMatch(row,src,page,year,media) {
+  if(media?.publisher)return publisherIssue(row,src,page,year,media)===null;
   if (row[1]!==year || !Number.isInteger(year) || year<1900 || year>2099) return false;
   if(media?.source)return validSourceClip(row,src,page,year,media);
   const slug = new RegExp(`^https://www\\.doostihaa\\.com/post/\\d+/\\d+/\\d+/([a-z0-9-]+)-${year}(?:-((?:19|20)\\d{2}))?\\.html$`,"i").exec(page);
@@ -74,6 +101,7 @@ function importFiles(files) {
   }
   const limit=Number(process.env.TRAILER_BATCH || Infinity);
   const fresh=new Set();
+  const zardPaused=fs.existsSync(".pause-zardfilm")||process.env.PAUSE_ZARDFILM==="1";
   for (const n of new Set(rows.map(r=>r[6]))) {
     const text=fs.readFileSync(`site/shards-${n}.js`,"utf8");
     const {start,recs}=JSON.parse(text.slice(text.indexOf("{"),text.lastIndexOf("}")+1));
@@ -89,6 +117,7 @@ function importFiles(files) {
     for(const line of lines){
       if(added+mp4>=limit)break;
       const [id,src,page,year,media]=JSON.parse(line);
+      if(zardPaused&&media?.publisher==="zardfilm")continue;
       const row=catalog.get(id);
       if(!src||!row||!fresh.has(id)||direct[id]||apple[id])continue;
       if(page){
