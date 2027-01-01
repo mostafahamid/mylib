@@ -6,11 +6,18 @@ const picks=[pages.find(p=>/%d9%81%db%8c%d9%84%d9%85-ebenezer-2026/.test(p.page)
 const browser=await chromium.launch({channel:"chrome",headless:true});
 const out=[];
 try{
-  const tab=await browser.newPage();
-  await tab.goto(home+"/",{waitUntil:"domcontentloaded",timeout:60000});
+  const tab=await browser.newPage({acceptDownloads:false});
+  let first;
+  for(let n=1;n<=3;n++){
+    try{first=await tab.goto(home+"/",{waitUntil:"domcontentloaded",timeout:45000});break}
+    catch(e){if(n===3)throw e;await new Promise(r=>setTimeout(r,5000*n))}
+  }
+  console.log("home",first.status(),tab.url());
+  await tab.waitForSelector("article.postItems h2 a",{timeout:30000,state:"attached"});
+  await new Promise(r=>setTimeout(r,3000));
   for(const item of picks){
     const result=await tab.evaluate(async url=>{
-      const r=await fetch(url,{signal:AbortSignal.timeout(30000),redirect:"manual"});
+      const r=await fetch(url,{signal:AbortSignal.timeout(30000),redirect:"manual",credentials:"include"});
       const status=r.status;
       const raw=status===200?await r.text():"";
       const clip=s=>s.replace(/\s+/g," ").trim().slice(0,700);
