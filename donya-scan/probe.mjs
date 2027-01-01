@@ -6,14 +6,20 @@ const picks=[pages.find(p=>/%d9%81%db%8c%d9%84%d9%85-ebenezer-2026/.test(p.page)
 const out={home:null,pages:[]};
 let browser;
 try{
-  browser=await chromium.launch({channel:"chrome",headless:true});
-  const tab=await browser.newPage({acceptDownloads:false});
+  browser=await chromium.launch({channel:"chrome",headless:false,args:["--disable-blink-features=AutomationControlled"]});
+  const context=await browser.newContext({viewport:{width:1365,height:768},locale:"fa-IR"});
+  const tab=await context.newPage();
+  await tab.addInitScript(()=>{Object.defineProperty(navigator,"webdriver",{get:()=>undefined})});
   let first;
   for(let n=1;n<=3;n++){
     try{first=await tab.goto(home+"/",{waitUntil:"domcontentloaded",timeout:45000});break}
     catch(e){if(n===3)throw e;await new Promise(r=>setTimeout(r,5000*n))}
   }
-  await new Promise(r=>setTimeout(r,6000));
+  for(let i=0;i<12;i++){
+    await new Promise(r=>setTimeout(r,2500));
+    const ready=await tab.evaluate(()=>document.title!=="Just a moment..."&&document.querySelectorAll("article.postItems h2 a").length>0);
+    if(ready)break;
+  }
   const homeInfo=await tab.evaluate(()=>({title:document.title,url:location.href,articles:document.querySelectorAll("article.postItems h2 a").length,length:document.documentElement.outerHTML.length,snippet:document.documentElement.outerHTML.slice(0,1200)}));
   out.home={status:first?.status(),...homeInfo};
   for(const item of picks){
