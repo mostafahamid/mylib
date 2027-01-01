@@ -151,7 +151,7 @@ async function main() {
 
   // ---- second source: zardfilm - the rest of the site's titles ----
   let zMissing = [];
-  if (fs.existsSync(ZLINKS)) {
+  if (process.env.PAUSE_ZARDFILM !== "1" && !fs.existsSync(".pause-zardfilm") && fs.existsSync(ZLINKS)) {
     let zEntries = [];
     try {
       zEntries = JSON.parse(fs.readFileSync(ZLINKS, "utf8"));

@@ -60,7 +60,10 @@ async function run() {
     }
   }
   // Spread each batch over providers rather than testing a single host.
-  const pool = [...urls].filter(eligible).map(url=>[hash(url),url])
+  const paused = process.env.PAUSE_ZARDFILM === "1" || fs.existsSync(".pause-zardfilm");
+  const pool = [...urls].filter(eligible)
+    .filter(url=>!paused || /^[a-z0-9-]+\.abrtech\.top$/i.test(new URL(url).hostname))
+    .map(url=>[hash(url),url])
     .sort(([a],[b])=>a<b?-1:a>b?1:0).map(pair=>pair[1]);
   if (!pool.length) return;
   const state = health();

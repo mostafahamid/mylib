@@ -7,20 +7,25 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 QUICK="${QUICK:-0}"
+if [ -f .pause-zardfilm ]; then
+  export PAUSE_ZARDFILM=1
+  echo "Zardfilm is paused; keeping stored posts and artwork"
+fi
 
 if [ "$QUICK" = "1" ]; then
   echo "== full scrape skipped (QUICK=1) =="
 else
   echo "== scrape sources =="
-  bun scrape_zardfilm.js || true
+  if [ "${PAUSE_ZARDFILM:-0}" != 1 ]; then bun scrape_zardfilm.js || true; fi
   bun scrape_f2mland.js || true
 fi
 
-echo "== quick check: new zardfilm posts =="
-bun refresh_zardfilm.js || true
-
-echo "== repair old zardfilm pages (episode/quality structure) =="
-bun repair_zardfilm.js || true
+if [ "${PAUSE_ZARDFILM:-0}" != 1 ]; then
+  echo "== quick check: new zardfilm posts =="
+  bun refresh_zardfilm.js || true
+  echo "== repair old zardfilm pages (episode/quality structure) =="
+  bun repair_zardfilm.js || true
+fi
 
 echo "== quick update (new titles + dub/hardsub/imdb tags) =="
 bun refresh_f2mland.js || true
