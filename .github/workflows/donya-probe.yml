@@ -36,7 +36,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add donya-scan/probe.json
+          git add donya-scan/probe.json donya-scan/probe-page.html donya-scan/probe-api.json
           git diff --cached --quiet && exit 0
           git commit -m "Record Donya page trailer probe [skip ci]"
           git pull --rebase --autostash origin main

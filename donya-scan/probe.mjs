@@ -39,6 +39,16 @@ try{
       return {title:document.title,length:raw.length,urls,videos,iframes,sources,dataAttrs,contexts,scripts};
     });
     out.pages.push({page:item.page,type:item.type,status:nav?.status(),...result});
+    if(!out.savedRaw){
+      out.savedRaw=true;
+      fs.writeFileSync("donya-scan/probe-page.html",await tab.content());
+      const slug=decodeURIComponent(new URL(item.page).pathname.split("/").filter(Boolean).pop());
+      const api=await tab.evaluate(async({home,slug})=>{
+        const r=await fetch(home+"/wp-json/wp/v2/posts?slug="+encodeURIComponent(slug)+"&_fields=id,slug,link,title,content,excerpt,meta,yoast_head_json",{credentials:"include",signal:AbortSignal.timeout(30000)});
+        return {status:r.status,text:(await r.text()).slice(0,500000)};
+      },{home,slug});
+      fs.writeFileSync("donya-scan/probe-api.json",JSON.stringify(api,null,2)+"\n");
+    }
     console.log(item.page,nav?.status(),result.urls.length,result.videos.length,result.iframes.length);
   }
 }catch(e){
