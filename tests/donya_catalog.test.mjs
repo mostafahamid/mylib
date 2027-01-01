@@ -42,6 +42,18 @@ test("adding numbered seasons preserves the unnumbered links, dub and backup",()
   assert.equal(loose[1][0][1][1][3],1);
 });
 
+test("archive-only series keep their type without inventing a playable season",()=>{
+  const rows=[];
+  const item={...series,poster:"https://donyayeserial-new1.top/wp-content/uploads/2026/10/tt1234567.webp",files:[]};
+  attachFiles(rows,[item]);
+  assert.equal(rows.length,0);
+  attachFiles(rows,[{...item,archiveOnly:true},{...item,archiveOnly:true}]);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].type,"series");
+  assert.equal(rows[0].cur.episodic,false);
+  assert.deepEqual(rows[0].links,[]);
+});
+
 test("the built catalog contains every selected source file on its intended title and episode",()=>{
   const text=name=>fs.readFileSync(new URL("../"+name,import.meta.url),"utf8");
   const source=new Set();
@@ -52,6 +64,15 @@ test("the built catalog contains every selected source file on its intended titl
   }
   const rows=JSON.parse(text("site/data-index.js").match(/window\.LIB_INDEX=(\[.*\]);/)[1]);
   const entries=JSON.parse(text("donya_links.json"));
+  const supplement=JSON.parse(text("donya_supplement.json"));
+  const archive=new Set(JSON.parse(text("archive_ids.json")));
+  const pages=new Set(JSON.parse(text("donya-scan/maps.json")).map(x=>x.page));
+  for(const entry of supplement){
+    assert.ok(pages.has(entry.page));
+    assert.equal(!!entry.archiveOnly,!entry.files.length);
+    if(entry.archiveOnly)assert.ok(archive.has("imdb:"+entry.imdb));
+  }
+  entries.push(...supplement);
   const targets=new Map(entries.map(x=>[x.target||"imdb:"+x.imdb,x]));
   assert.equal(targets.size,entries.length);
   assert.equal(new Set(entries.map(x=>x.imdb)).size,entries.length);
@@ -65,6 +86,12 @@ test("the built catalog contains every selected source file on its intended titl
       const id=rows[start+i][12],entry=targets.get(id);
       if(!entry)return;
       targets.delete(id);
+      if(entry.archiveOnly){
+        assert.equal(rows[start+i][5],0);
+        assert.equal(rows[start+i][2],entry.type==="series"?1:0);
+        assert.deepEqual(rec.d,[]);
+        assert.ok(!rec.s);
+      }
       const links=new Map();
       for(const l of [...rec.d||[],...rec.dub||[],rec.alt])if(l)links.set(l[0],[0,0,l]);
       for(const [s,eps] of rec.s||[])for(const [e,ls] of eps)for(const l of ls)links.set(l[0],[s,e,l]);

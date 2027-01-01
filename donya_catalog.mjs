@@ -130,9 +130,15 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
       const seasonYear=series&&entry.imdb==="tt0759364"&&entry.target==="local:f4cc65004807990b01fc"&&nameKey(entry.title)==="americasgottalent";
       if(!r||(y&&Math.abs(y-entry.year)>1&&!seasonYear)||!!(r.cur.episodic||r.type==="series")!==series)continue;
     }else{
+      // Reviewed homonyms: the US short series and the historical miniseries
+      // are distinct from the existing Stranger and The Evil Lawyer downloads.
+      const distinct=series&&entry.archiveOnly===true&&entry.files.length===0&&
+        ((entry.imdb==="tt10681780"&&key==="thestranger"&&entry.year===2020)||
+         (entry.imdb==="tt0346293"&&key==="hitlertheriseofevil"&&entry.year===2003));
       if(!key||!entry.poster||byId.has("imdb:"+entry.imdb)||
-        names.has(ref(entry.type,key,entry.year))||names.has(ref(entry.type,key,0)))continue;
-      if(!/^https:\/\/donyayeserial-new1\.top\/wp-content\/uploads\/\d{4}\/\d{2}\/[\w.-]+\.(?:webp|jpg|jpeg|png)$/i.test(entry.poster))continue;
+        (!distinct&&(names.has(ref(entry.type,key,entry.year))||names.has(ref(entry.type,key,0)))))continue;
+      const fallback=/^tt\d{7,10}$/.test(entry.imdb)&&entry.poster===`https://images.metahub.space/poster/small/${entry.imdb}/img`;
+      if(!fallback&&!/^https:\/\/donyayeserial-new1\.top\/wp-content\/uploads\/\d{4}\/\d{2}\/[\w.-]+\.(?:webp|jpg|jpeg|png)$/i.test(entry.poster))continue;
       r={t:`${entry.title} ${entry.year}`,type:entry.type,tfa:entry.fa||"",post:entry.poster,
         id:"imdb:"+entry.imdb,y:entry.year,summary:entry.summary||"",links:[],
         cur:{episodic:series,main:[],dub:[],seasons:[]},donya:entry};
@@ -141,7 +147,20 @@ export function attachFiles(rows,entries,serialize=l=>[l.u,l.q,l.sub||"",l.d]) {
     const tuple=l=>[l.u,l.q,l.sub||"",l.d];
     const current=c.episodic?{s:c.seasons}:{d:c.main.map(serialize),dub:c.dub.map(serialize),alt:c.alt&&serialize(c.alt)};
     const files=selectFiles(entry,current);
-    if(!files.length)continue;
+    if(!files.length){
+      // Only explicitly reviewed metadata can enter the linkless archive.
+      // A folder is not an episode, and an empty season list hides the UI notice.
+      if(entry.archiveOnly===true&&!entry.target&&!entry.files.length&&
+        /^(movie|series)$/.test(entry.type)&&/^tt\d{7,10}$/.test(entry.imdb)&&
+        Number.isInteger(entry.year)&&entry.year>=1900&&entry.year<=new Date().getFullYear()+1){
+        c.episodic=false;
+        rows.push(r);
+        byId.set(r.id,r);
+        names.add(ref(entry.type,key,entry.year));
+        stats.archive=(stats.archive||0)+1;
+      }
+      continue;
+    }
     // Keep previous unnumbered downloads when a series gets its first
     // numbered episodes. Season/episode zero is the UI's loose-links group.
     if(series&&!c.episodic){

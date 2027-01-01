@@ -711,6 +711,7 @@ console.log("reviewed duplicates merged:", mergedRows.length - combined.length);
 // Append missing editions after curation so an import cannot displace a
 // previous download, a dubbed edition or an episode of the same quality.
 const donya = JSON.parse(fs.readFileSync("donya_links.json","utf8"));
+donya.push(...JSON.parse(fs.readFileSync("donya_supplement.json","utf8")));
 console.log("Donya file links:",attachFiles(combined,donya,ser));
 for (const r of combined) {
   r.episodes = r.cur.seasons?.reduce((n,[s,eps]) => n + (s ? eps.length : 0), 0) || 0;
@@ -722,7 +723,7 @@ for (const r of combined) {
 }
 
 // newest added or updated first, then the rest by release year
-// Only reinstate previously published archive rows, after playable results.
+// Keep explicitly archived titles after entries with downloads.
 console.log("pending without links:", combined.filter(r => !r.links.length).length);
 rows = combined.filter(r => r.links.length || archive.has(r.id)).sort((a, b) =>
   Number(!!b.links.length) - Number(!!a.links.length) ||
