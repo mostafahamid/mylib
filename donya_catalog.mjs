@@ -45,7 +45,11 @@ export function parseFile(url,entry) {
   if(entry.type==="movie"){
     const m=/^movies?\d*\/(\d{4})\/(tt\d+)\/([^/]+)\/[^/]+$/i.exec(path);
     if(!m||Number(m[1])!==entry.year||m[2]!==entry.imdb)return null;
-    if(/\b(?:part|cd|disc)[._ -]?\d+\b/i.test(file)||/S\d{1,2}[. _-]?E\d+/i.test(file))return null;
+    // A numbered sequel can include "Part 2" in its full title before the year.
+    const split=/\b(?:part|cd|disc)[._ -]?\d+\b/i;
+    const yearAt=file.indexOf(`.${entry.year}.`);
+    const fullTitle=yearAt>0&&nameKey(file.slice(0,yearAt))===nameKey(entry.title);
+    if(split.test(fullTitle?file.slice(yearAt):file)||/S\d{1,2}[. _-]?E\d+/i.test(file))return null;
     const dated=file.match(/[._ -]((?:19|20)\d{2})(?=[._ -])/g);
     // Keep an already published URL with an explicit mismatch warning.
     const mismatch=entry.imdb==="tt0461694"&&file==="Father.of.Flies.2021.480p.BrRip.SoftSub.DonyayeSerial.mkv";

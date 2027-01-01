@@ -7,6 +7,14 @@ const series={type:"series",title:"Example Show",imdb:"tt1234567",year:2020};
 const base="https://dls.example.org/DonyayeSerial/series4/tt1234567/SoftSub/S02/720p.Web-DL/";
 const url=base+"Example.Show.S02E03.720p.SoftSub.mkv";
 
+test("numbered movie title must match in full and cannot include a split file suffix",()=>{
+  const entry={type:"movie",title:"Example Part 2: Return",year:2026,imdb:"tt1234567"};
+  const file="https://dls.example.org/DonyayeSerial/movie4/2026/tt1234567/SoftSub/Example.Part.2.Return.2026.720p.mkv";
+  assert.ok(parseFile(file,entry));
+  assert.equal(parseFile(file.replace(".Return",""),entry),null);
+  assert.equal(parseFile(file.replace(".mkv",".Part.1.mkv"),entry),null);
+});
+
 test("direct episodes require matching show, season, quality and a single episode",()=>{
   assert.equal(parseFile(url,series).episode,3);
   assert.equal(parseFile(url.replace(".720p.SoftSub",""),series).quality,"720p");
